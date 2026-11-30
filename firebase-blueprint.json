@@ -1,0 +1,476 @@
+{
+  "entities": {
+    "RoomConfig": {
+      "title": "RoomConfig",
+      "description": "Isolated per-client live broadcast room configuration, theme, per-room Primary Owner Slot #0, 4-slot stage layout/scale, banner animation, camera movement, pinned chat overlay, and YouTube Live metadata.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 48,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique isolated room slug (matches ?room=roomId URL routing)"
+        },
+        "isRoom": {
+          "type": "boolean",
+          "description": "Static room marker used for Master Creator secure list query"
+        },
+        "studioName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Live editable broadcast studio name displayed in header and stage"
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["clean-dark", "neon-glow", "golden-vip", "frosted-glass"],
+          "description": "Active studio visual theme"
+        },
+        "primaryOwnerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of the Primary Studio Owner occupying Slot #0 for this room (empty string when unclaimed)"
+        },
+        "primaryOwnerName": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Display name of this room's Primary Studio Owner"
+        },
+        "vdoRoomId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Room-isolated VDO.Ninja WebRTC room identifier (lorstream_<roomId>)"
+        },
+        "marqueeEnabled": {
+          "type": "boolean",
+          "description": "Whether the active banner slot is visible on stage"
+        },
+        "marqueeText": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Active broadcast banner text"
+        },
+        "bannerAnimation": {
+          "type": "string",
+          "enum": ["marquee", "slide-fade", "typewriter", "neon-pulse"],
+          "description": "Active banner text animation style"
+        },
+        "stageLayout": {
+          "type": "string",
+          "enum": ["grid", "side", "center", "top"],
+          "description": "Active 4-slot camera layout mode on the 16:9 stage"
+        },
+        "camScale": {
+          "type": "integer",
+          "description": "Camera grid scale percentage (40 to 100)"
+        },
+        "cameraMovementEnabled": {
+          "type": "boolean",
+          "description": "1-click toggle for cinematic camera movement on active video slots"
+        },
+        "cameraMovementPreset": {
+          "type": "string",
+          "enum": ["slow-breathe", "gentle-float", "cinematic-pan", "heartbeat-groove"],
+          "description": "Active cinematic camera motion preset applied to live camera slots"
+        },
+        "voiceGlowEnabled": {
+          "type": "boolean",
+          "description": "1-click toggle for Web Audio voice glow border illumination"
+        },
+        "floatingReactionsEnabled": {
+          "type": "boolean",
+          "description": "1-click toggle for viewer floating emoji stream"
+        },
+        "nowPlayingEnabled": {
+          "type": "boolean",
+          "description": "1-click toggle for Now Playing music equalizer overlay"
+        },
+        "activeMusicTitle": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Active background MP3 track title"
+        },
+        "activeMusicPlaying": {
+          "type": "boolean",
+          "description": "Whether background music is currently playing"
+        },
+        "pinnedChatId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Currently pinned chat message ID (empty string if none)"
+        },
+        "pinnedChatAuthor": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Author name for pinned StreamYard-style broadcast banner"
+        },
+        "pinnedChatRole": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Author role badge for pinned chat banner"
+        },
+        "pinnedChatAvatar": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Avatar URL for pinned chat banner"
+        },
+        "pinnedChatText": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Message text displayed in pinned broadcast banner"
+        },
+        "isLive": {
+          "type": "boolean",
+          "description": "Whether this room's broadcast is currently live on air"
+        },
+        "youtubeChannelName": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Connected YouTube channel display name"
+        },
+        "youtubeBroadcastId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Bound YouTube Live Broadcast ID"
+        },
+        "youtubeBroadcastTitle": {
+          "type": "string",
+          "maxLength": 140,
+          "description": "Title of the active YouTube Live Broadcast"
+        },
+        "youtubePrivacy": {
+          "type": "string",
+          "enum": ["public", "unlisted"],
+          "description": "YouTube Live Broadcast privacy setting"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last room configuration update"
+        }
+      },
+      "required": [
+        "roomId",
+        "isRoom",
+        "studioName",
+        "theme",
+        "primaryOwnerUid",
+        "primaryOwnerName",
+        "vdoRoomId",
+        "marqueeEnabled",
+        "marqueeText",
+        "voiceGlowEnabled",
+        "floatingReactionsEnabled",
+        "nowPlayingEnabled",
+        "activeMusicTitle",
+        "activeMusicPlaying",
+        "pinnedChatId",
+        "pinnedChatAuthor",
+        "pinnedChatRole",
+        "pinnedChatAvatar",
+        "pinnedChatText",
+        "isLive",
+        "youtubeChannelName",
+        "youtubeBroadcastId",
+        "youtubeBroadcastTitle",
+        "youtubePrivacy",
+        "updatedAt"
+      ]
+    },
+    "TeamInvite": {
+      "title": "TeamInvite",
+      "description": "PII-isolated Trusted Member Gmail invitation scoped to a specific room (strictly bounded to slot_1, slot_2, slot_3).",
+      "type": "object",
+      "properties": {
+        "slotNumber": {
+          "type": "integer",
+          "description": "Invite slot index 1, 2, or 3"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 160,
+          "description": "Invited Trusted Member lowercase Gmail address"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of the room owner who owns this invite slot"
+        },
+        "invitedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of the Master Creator or Room Primary Owner who issued the invite"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when invite was created"
+        }
+      },
+      "required": ["slotNumber", "email", "ownerUid", "invitedByUid", "createdAt"]
+    },
+    "Participant": {
+      "title": "Participant",
+      "description": "Room-isolated live 4-slot stage or backstage green room participant presence record (PII-free).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roomId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 48,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "avatarUrl": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "role": {
+          "type": "string",
+          "enum": ["master", "owner", "member", "viewer"]
+        },
+        "location": {
+          "type": "string",
+          "enum": ["backstage", "stage"]
+        },
+        "slotIndex": {
+          "type": "integer",
+          "description": "0 for backstage, 1-4 for active stage camera slots"
+        },
+        "camOn": {
+          "type": "boolean",
+          "description": "Webcam ON verification flag required for Backstage Open-Cam Gate"
+        },
+        "micMuted": {
+          "type": "boolean"
+        },
+        "screenSharing": {
+          "type": "boolean"
+        },
+        "vdoStreamId": {
+          "type": "string",
+          "maxLength": 96,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "roomId",
+        "displayName",
+        "avatarUrl",
+        "role",
+        "location",
+        "slotIndex",
+        "camOn",
+        "micMuted",
+        "screenSharing",
+        "vdoStreamId",
+        "isPublic",
+        "updatedAt"
+      ]
+    },
+    "PublicChatMessage": {
+      "title": "PublicChatMessage",
+      "description": "Room-isolated public live broadcast chat message or cash tip alert.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 48,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "authorAvatar": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "authorBadge": {
+          "type": "string",
+          "enum": ["Host", "Stage", "Viewer"]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "cashAmount": {
+          "type": "integer",
+          "enum": [0, 50, 100, 500, 1000]
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "roomId",
+        "authorUid",
+        "authorName",
+        "authorAvatar",
+        "authorBadge",
+        "text",
+        "cashAmount",
+        "isPublic",
+        "createdAt"
+      ]
+    },
+    "PrivateChatMessage": {
+      "title": "PrivateChatMessage",
+      "description": "Room-isolated private Host and Co-Host backstage coordination chat message.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 48,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "authorBadge": {
+          "type": "string",
+          "enum": ["Master", "Owner", "Stage"]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "teamEmails": {
+          "type": "array",
+          "description": "Bounded list (max 5) of authorized team email addresses for zero-get list security"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "roomId",
+        "authorUid",
+        "authorName",
+        "authorBadge",
+        "text",
+        "teamEmails",
+        "createdAt"
+      ]
+    },
+    "StageEvent": {
+      "title": "StageEvent",
+      "description": "Room-isolated ephemeral real-time trigger for floating reactions and flying cash alerts.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 48,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "eventType": {
+          "type": "string",
+          "enum": ["reaction", "cash", "sfx"]
+        },
+        "payload": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "amount": {
+          "type": "integer",
+          "enum": [0, 50, 100, 500, 1000]
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "roomId",
+        "authorUid",
+        "authorName",
+        "eventType",
+        "payload",
+        "amount",
+        "isPublic",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/RoomConfig" },
+      "description": "Isolated per-client live broadcast room configuration, layout, banners, and per-room Primary Owner Slot #0"
+    },
+    "/rooms/{roomId}/teamInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/TeamInvite" },
+      "description": "PII-isolated Trusted Member Gmail invites bounded to slot_1, slot_2, slot_3 per room"
+    },
+    "/rooms/{roomId}/participants/{participantUid}": {
+      "schema": { "$ref": "#/entities/Participant" },
+      "description": "Per-room Backstage green room and 4-slot Stage (slots 1-4) participant presence"
+    },
+    "/rooms/{roomId}/publicChat/{msgId}": {
+      "schema": { "$ref": "#/entities/PublicChatMessage" },
+      "description": "Room-isolated public live broadcast chat messages and cash tip messages"
+    },
+    "/rooms/{roomId}/privateChat/{msgId}": {
+      "schema": { "$ref": "#/entities/PrivateChatMessage" },
+      "description": "Room-isolated private Host/Co-Host backstage chat restricted to Master, Room Owner, and Room Trusted Team"
+    },
+    "/rooms/{roomId}/stageEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/StageEvent" },
+      "description": "Room-isolated live stage reactions and flying cash alerts"
+    }
+  }
+}

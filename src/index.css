@@ -1,0 +1,504 @@
+@import "tailwindcss";
+
+@layer base {
+  :root,
+  [data-studio-theme="clean-dark"] {
+    --studio-bg: #0b0f17;
+    --studio-surface: #131a26;
+    --studio-surface-elevated: #192233;
+    --studio-border: #232f44;
+    --studio-text: #f8fafc;
+    --studio-text-muted: #94a3b8;
+    --studio-accent: #e11d48;
+    --studio-accent-hover: #be123c;
+    --studio-accent-soft: rgba(225, 29, 72, 0.14);
+    --studio-ring: #38bdf8;
+    --studio-glow-shadow: 0 0 0 2px #38bdf8, 0 0 24px rgba(56, 189, 248, 0.45);
+    --studio-stage-border: #27344a;
+    --studio-panel-blur: 0px;
+  }
+
+  [data-studio-theme="neon-glow"] {
+    --studio-bg: #070913;
+    --studio-surface: #0e1326;
+    --studio-surface-elevated: #151c36;
+    --studio-border: #263360;
+    --studio-text: #f8fafc;
+    --studio-text-muted: #9aa7d6;
+    --studio-accent: #ec4899;
+    --studio-accent-hover: #db2777;
+    --studio-accent-soft: rgba(236, 72, 153, 0.16);
+    --studio-ring: #06b6d4;
+    --studio-glow-shadow: 0 0 0 2px #06b6d4, 0 0 28px rgba(6, 182, 212, 0.65);
+    --studio-stage-border: #06b6d4;
+    --studio-panel-blur: 0px;
+  }
+
+  [data-studio-theme="golden-vip"] {
+    --studio-bg: #0c0a07;
+    --studio-surface: #17130e;
+    --studio-surface-elevated: #221c14;
+    --studio-border: #3b301f;
+    --studio-text: #faf6ee;
+    --studio-text-muted: #b7a88e;
+    --studio-accent: #d4af37;
+    --studio-accent-hover: #b89426;
+    --studio-accent-soft: rgba(212, 175, 55, 0.15);
+    --studio-ring: #f3d27a;
+    --studio-glow-shadow: 0 0 0 2px #d4af37, 0 0 26px rgba(212, 175, 55, 0.5);
+    --studio-stage-border: #6d5728;
+    --studio-panel-blur: 0px;
+  }
+
+  [data-studio-theme="frosted-glass"] {
+    --studio-bg: #0f172a;
+    --studio-surface: rgba(30, 41, 59, 0.68);
+    --studio-surface-elevated: rgba(51, 65, 85, 0.62);
+    --studio-border: rgba(226, 232, 240, 0.18);
+    --studio-text: #f8fafc;
+    --studio-text-muted: #cbd5e1;
+    --studio-accent: #38bdf8;
+    --studio-accent-hover: #0ea5e9;
+    --studio-accent-soft: rgba(56, 189, 248, 0.18);
+    --studio-ring: #7dd3fc;
+    --studio-glow-shadow: 0 0 0 2px #7dd3fc, 0 0 26px rgba(125, 211, 252, 0.55);
+    --studio-stage-border: rgba(226, 232, 240, 0.25);
+    --studio-panel-blur: 18px;
+  }
+
+  body {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: var(--studio-bg);
+    color: var(--studio-text);
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: 'Outfit', system-ui, sans-serif;
+  }
+
+  .font-mono-tabular {
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.studio-shell {
+  background-color: var(--studio-bg);
+  color: var(--studio-text);
+  transition: background-color 200ms cubic-bezier(0.16, 1, 0.3, 1), color 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+[data-studio-theme="frosted-glass"] .studio-shell {
+  background-image:
+    radial-gradient(circle at 12% 14%, rgba(56, 189, 248, 0.18), transparent 42%),
+    radial-gradient(circle at 88% 82%, rgba(99, 102, 241, 0.16), transparent 44%),
+    linear-gradient(145deg, #0b1220 0%, #162238 55%, #0d1526 100%);
+}
+
+[data-studio-theme="neon-glow"] .studio-shell {
+  background-image:
+    radial-gradient(circle at 18% 0%, rgba(6, 182, 212, 0.11), transparent 36%),
+    radial-gradient(circle at 82% 100%, rgba(236, 72, 153, 0.11), transparent 36%);
+}
+
+[data-studio-theme="golden-vip"] .studio-shell {
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(212, 175, 55, 0.08), transparent 45%);
+}
+
+.studio-surface {
+  background-color: var(--studio-surface);
+  border-color: var(--studio-border);
+  backdrop-filter: blur(var(--studio-panel-blur));
+  -webkit-backdrop-filter: blur(var(--studio-panel-blur));
+}
+
+.studio-surface-elevated {
+  background-color: var(--studio-surface-elevated);
+  border-color: var(--studio-border);
+  backdrop-filter: blur(var(--studio-panel-blur));
+  -webkit-backdrop-filter: blur(var(--studio-panel-blur));
+}
+
+/* Camera-Off Option A: Floating & Breathing Glowing Profile Circle */
+@keyframes camOffFloat {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0) scale(1.03);
+  }
+}
+
+@keyframes camOffBreatheRing {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.12);
+  }
+}
+
+.animate-camoff-float {
+  will-change: transform;
+  animation: camOffFloat 3.6s ease-in-out infinite;
+}
+
+.animate-camoff-ring {
+  will-change: transform, opacity;
+  animation: camOffBreatheRing 2.6s ease-in-out infinite;
+}
+
+/* Banner Animation 1: Smooth Scroll (Marquee) */
+@keyframes lorstreamMarquee {
+  0% {
+    transform: translate3d(100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(-100%, 0, 0);
+  }
+}
+
+.animate-lorstream-marquee {
+  display: inline-block;
+  white-space: nowrap;
+  will-change: transform;
+  animation: lorstreamMarquee 20s linear infinite;
+}
+
+/* Banner Animation 2: Slide & Fade In */
+@keyframes bannerSlideFade {
+  0% {
+    opacity: 0;
+    transform: translate3d(-32px, 0, 0);
+  }
+  12%, 88% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(32px, 0, 0);
+  }
+}
+
+.animate-banner-slide-fade {
+  display: inline-block;
+  will-change: transform, opacity;
+  animation: bannerSlideFade 5.5s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+/* Banner Animation 3: Typewriter Effect */
+@keyframes bannerTypewriter {
+  0% {
+    clip-path: inset(0 100% 0 0);
+  }
+  60%, 88% {
+    clip-path: inset(0 0 0 0);
+  }
+  100% {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+
+@keyframes caretBlink {
+  0%, 49% {
+    border-right-color: var(--studio-ring);
+  }
+  50%, 100% {
+    border-right-color: transparent;
+  }
+}
+
+.animate-banner-typewriter {
+  display: inline-block;
+  white-space: nowrap;
+  padding-right: 4px;
+  border-right: 2px solid var(--studio-ring);
+  animation:
+    bannerTypewriter 6s steps(44, end) infinite,
+    caretBlink 0.7s step-end infinite;
+}
+
+/* Banner Animation 4: Neon Pulse Glow */
+@keyframes bannerNeonPulse {
+  0%, 100% {
+    opacity: 0.88;
+    transform: scale(1);
+    text-shadow: 0 0 8px var(--studio-ring), 0 0 18px var(--studio-accent);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.03);
+    text-shadow: 0 0 14px var(--studio-ring), 0 0 30px var(--studio-accent);
+  }
+}
+
+.animate-banner-neon-pulse {
+  display: inline-block;
+  will-change: transform, opacity;
+  animation: bannerNeonPulse 2.2s ease-in-out infinite;
+}
+
+/* Floating Reactions */
+@keyframes floatReactionUp {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.75);
+  }
+  15% {
+    opacity: 1;
+    transform: translate3d(-6px, -24px, 0) scale(1.1);
+  }
+  65% {
+    opacity: 0.95;
+    transform: translate3d(8px, -135px, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-4px, -220px, 0) scale(0.85);
+  }
+}
+
+.animate-float-reaction {
+  will-change: transform, opacity;
+  animation: floatReactionUp 2.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Flying Cash Alerts */
+@keyframes flyCashAcross {
+  0% {
+    opacity: 0;
+    transform: translate3d(-120px, 36px, 0) scale(0.82) rotate(-3deg);
+  }
+  14% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1.04) rotate(0deg);
+  }
+  82% {
+    opacity: 1;
+    transform: translate3d(0, -6px, 0) scale(1) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(140px, -32px, 0) scale(0.88) rotate(2deg);
+  }
+}
+
+.animate-fly-cash {
+  will-change: transform, opacity;
+  animation: flyCashAcross 4.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Equalizer Bars */
+@keyframes eqPulse {
+  0%, 100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.eq-bar {
+  transform-origin: bottom;
+  will-change: transform;
+  animation: eqPulse 0.72s ease-in-out infinite;
+}
+
+.eq-bar:nth-child(2) {
+  animation-delay: 0.16s;
+  animation-duration: 0.58s;
+}
+
+.eq-bar:nth-child(3) {
+  animation-delay: 0.32s;
+  animation-duration: 0.84s;
+}
+
+.eq-bar:nth-child(4) {
+  animation-delay: 0.1s;
+  animation-duration: 0.66s;
+}
+
+/* Subtle scrollbar */
+.studio-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.studio-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.studio-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 3px;
+}
+
+.studio-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.45);
+}
+
+/* Live Chat Message Entrance (Slide-in + Spring Pop) */
+@keyframes chatMsgEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.97);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(0, -1px, 0) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-chat-enter {
+  will-change: transform, opacity;
+  animation: chatMsgEnter 0.34s cubic-bezier(0.22, 1.28, 0.36, 1) forwards;
+}
+
+/* Active Pinned Chat Card Pulsing Neon Border */
+@keyframes pinnedCardPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 1px var(--studio-accent), 0 0 12px rgba(225, 29, 72, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 1.5px var(--studio-ring), 0 0 22px rgba(56, 189, 248, 0.65);
+  }
+}
+
+.animate-pinned-card {
+  animation: pinnedCardPulse 2s ease-in-out infinite;
+}
+
+/* Tactile Reaction & Cash Button Bounce + Ripple */
+@keyframes tactilePop {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(0.9);
+  }
+  75% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-tactile-pop {
+  animation: tactilePop 0.32s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+@keyframes rippleExpand {
+  0% {
+    opacity: 0.65;
+    transform: scale(0.35);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.85);
+  }
+}
+
+.animate-ripple-burst {
+  pointer-events: none;
+  animation: rippleExpand 0.48s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Cinematic Camera Movement Presets (Applied to Active Camera Slots / Feeds) */
+@keyframes camMotionSlowBreathe {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+.animate-cam-slow-breathe {
+  will-change: transform;
+  transform-origin: center center;
+  animation: camMotionSlowBreathe 10s ease-in-out infinite;
+}
+
+@keyframes camMotionGentleFloat {
+  0%, 100% {
+    transform: translate3d(0, -5px, 0);
+  }
+  50% {
+    transform: translate3d(0, 5px, 0);
+  }
+}
+
+.animate-cam-gentle-float {
+  will-change: transform;
+  animation: camMotionGentleFloat 8s ease-in-out infinite;
+}
+
+@keyframes camMotionCinematicPan {
+  0%, 100% {
+    transform: translate3d(-6px, 0, 0) scale(1.04);
+  }
+  50% {
+    transform: translate3d(6px, 0, 0) scale(1.04);
+  }
+}
+
+.animate-cam-cinematic-pan {
+  will-change: transform;
+  transform-origin: center center;
+  animation: camMotionCinematicPan 12s ease-in-out infinite;
+}
+
+@keyframes camMotionHeartbeatGroove {
+  0%, 100% {
+    transform: scale(1);
+  }
+  22% {
+    transform: scale(1.035);
+  }
+  42% {
+    transform: scale(1.008);
+  }
+  62% {
+    transform: scale(1.028);
+  }
+}
+
+.animate-cam-heartbeat-groove {
+  will-change: transform;
+  transform-origin: center center;
+  animation: camMotionHeartbeatGroove 4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-lorstream-marquee,
+  .animate-banner-slide-fade,
+  .animate-banner-typewriter,
+  .animate-banner-neon-pulse,
+  .animate-camoff-float,
+  .animate-camoff-ring,
+  .animate-float-reaction,
+  .animate-fly-cash,
+  .animate-chat-enter,
+  .animate-pinned-card,
+  .animate-tactile-pop,
+  .animate-ripple-burst,
+  .animate-cam-slow-breathe,
+  .animate-cam-gentle-float,
+  .animate-cam-cinematic-pan,
+  .animate-cam-heartbeat-groove,
+  .eq-bar {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "LORSTREAM PRO STUDIO",
+  "description": "Live broadcast production studio with Firebase Auth/Firestore sync, Local Preview Demo Mode, VDO.Ninja multi-guest stage, YouTube Live API v3 integration, DJ soundboard, and StreamYard-style overlays.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,429 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomId(roomId) {
+      return roomId is string && roomId.size() >= 2 && roomId.size() <= 48 && roomId.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isMaster() {
+      return isVerified()
+        && request.auth.token.email.lower() == 'talangkamagalingmanghila@gmail.com';
+    }
+
+    function roomExists(roomId) {
+      return exists(/databases/$(database)/documents/rooms/$(roomId));
+    }
+
+    function getRoom(roomId) {
+      return get(/databases/$(database)/documents/rooms/$(roomId)).data;
+    }
+
+    function isPrimaryOwner(roomId) {
+      return isVerified()
+        && roomExists(roomId)
+        && getRoom(roomId).primaryOwnerUid == request.auth.uid;
+    }
+
+    function isTrustedMember(roomId) {
+      return isVerified() && (
+        (exists(/databases/$(database)/documents/rooms/$(roomId)/teamInvites/slot_1)
+          && get(/databases/$(database)/documents/rooms/$(roomId)/teamInvites/slot_1).data.email == request.auth.token.email.lower()) ||
+        (exists(/databases/$(database)/documents/rooms/$(roomId)/teamInvites/slot_2)
+          && get(/databases/$(database)/documents/rooms/$(roomId)/teamInvites/slot_2).data.email == request.auth.token.email.lower()) ||
+        (exists(/databases/$(database)/documents/rooms/$(roomId)/teamInvites/slot_3)
+          && get(/databases/$(database)/documents/rooms/$(roomId)/teamInvites/slot_3).data.email == request.auth.token.email.lower())
+      );
+    }
+
+    function isOwnerOrMaster(roomId) {
+      return isMaster() || isPrimaryOwner(roomId);
+    }
+
+    function isRoomTeam(roomId) {
+      return isMaster() || isPrimaryOwner(roomId) || isTrustedMember(roomId);
+    }
+
+    // --- Validation Blueprints (Pillar 2: Anti-Update-Gap) ---
+    function isValidRoomConfig(data, roomId) {
+      return data.keys().hasAll([
+          'roomId', 'isRoom', 'studioName', 'theme', 'primaryOwnerUid', 'primaryOwnerName', 'vdoRoomId',
+          'marqueeEnabled', 'marqueeText', 'voiceGlowEnabled', 'floatingReactionsEnabled',
+          'nowPlayingEnabled', 'activeMusicTitle', 'activeMusicPlaying',
+          'pinnedChatId', 'pinnedChatAuthor', 'pinnedChatRole', 'pinnedChatAvatar', 'pinnedChatText',
+          'isLive', 'youtubeChannelName', 'youtubeBroadcastId', 'youtubeBroadcastTitle',
+          'youtubePrivacy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'isRoom', 'studioName', 'theme', 'primaryOwnerUid', 'primaryOwnerName', 'vdoRoomId',
+          'marqueeEnabled', 'marqueeText', 'bannerAnimation', 'stageLayout', 'camScale',
+          'cameraMovementEnabled', 'cameraMovementPreset',
+          'voiceGlowEnabled', 'floatingReactionsEnabled',
+          'nowPlayingEnabled', 'activeMusicTitle', 'activeMusicPlaying',
+          'pinnedChatId', 'pinnedChatAuthor', 'pinnedChatRole', 'pinnedChatAvatar', 'pinnedChatText',
+          'isLive', 'youtubeChannelName', 'youtubeBroadcastId', 'youtubeBroadcastTitle',
+          'youtubePrivacy', 'updatedAt'
+        ])
+        && data.roomId is string && data.roomId == roomId && isValidRoomId(data.roomId)
+        && data.isRoom is bool && data.isRoom == true
+        && data.studioName is string && data.studioName.size() >= 1 && data.studioName.size() <= 80
+        && data.theme is string && data.theme in ['clean-dark', 'neon-glow', 'golden-vip', 'frosted-glass']
+        && data.primaryOwnerUid is string && data.primaryOwnerUid.size() <= 128
+        && data.primaryOwnerName is string && data.primaryOwnerName.size() <= 80
+        && data.vdoRoomId is string && data.vdoRoomId.size() >= 3 && data.vdoRoomId.size() <= 64 && data.vdoRoomId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.marqueeEnabled is bool
+        && data.marqueeText is string && data.marqueeText.size() <= 240
+        && (!('bannerAnimation' in data) || (data.bannerAnimation is string && data.bannerAnimation in ['marquee', 'slide-fade', 'typewriter', 'neon-pulse']))
+        && (!('stageLayout' in data) || (data.stageLayout is string && data.stageLayout in ['grid', 'side', 'center', 'top']))
+        && (!('camScale' in data) || (data.camScale is int && data.camScale >= 40 && data.camScale <= 100))
+        && (!('cameraMovementEnabled' in data) || data.cameraMovementEnabled is bool)
+        && (!('cameraMovementPreset' in data) || (data.cameraMovementPreset is string && data.cameraMovementPreset in ['slow-breathe', 'gentle-float', 'cinematic-pan', 'heartbeat-groove']))
+        && data.voiceGlowEnabled is bool
+        && data.floatingReactionsEnabled is bool
+        && data.nowPlayingEnabled is bool
+        && data.activeMusicTitle is string && data.activeMusicTitle.size() <= 120
+        && data.activeMusicPlaying is bool
+        && data.pinnedChatId is string && data.pinnedChatId.size() <= 128
+        && data.pinnedChatAuthor is string && data.pinnedChatAuthor.size() <= 80
+        && data.pinnedChatRole is string && data.pinnedChatRole.size() <= 32
+        && data.pinnedChatAvatar is string && data.pinnedChatAvatar.size() <= 400
+        && data.pinnedChatText is string && data.pinnedChatText.size() <= 500
+        && data.isLive is bool
+        && data.youtubeChannelName is string && data.youtubeChannelName.size() <= 100
+        && data.youtubeBroadcastId is string && data.youtubeBroadcastId.size() <= 128
+        && data.youtubeBroadcastTitle is string && data.youtubeBroadcastTitle.size() <= 140
+        && data.youtubePrivacy is string && data.youtubePrivacy in ['public', 'unlisted']
+        && data.updatedAt == request.time;
+    }
+
+    function isValidTeamInvite(data, inviteId) {
+      return inviteId in ['slot_1', 'slot_2', 'slot_3']
+        && data.keys().hasAll(['slotNumber', 'email', 'ownerUid', 'invitedByUid', 'createdAt'])
+        && data.keys().hasOnly(['slotNumber', 'email', 'ownerUid', 'invitedByUid', 'createdAt'])
+        && data.slotNumber is int && data.slotNumber >= 1 && data.slotNumber <= 3
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.ownerUid is string && data.ownerUid.size() <= 128
+        && data.invitedByUid is string && data.invitedByUid == request.auth.uid && data.invitedByUid.size() <= 128
+        && data.createdAt == request.time;
+    }
+
+    function isValidParticipant(data, roomId, participantUid) {
+      return data.keys().hasAll([
+          'uid', 'roomId', 'displayName', 'avatarUrl', 'role',
+          'location', 'slotIndex', 'camOn', 'micMuted', 'screenSharing',
+          'vdoStreamId', 'isPublic', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'roomId', 'displayName', 'avatarUrl', 'role',
+          'location', 'slotIndex', 'camOn', 'micMuted', 'screenSharing',
+          'vdoStreamId', 'isPublic', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == participantUid && isValidId(data.uid)
+        && data.roomId is string && data.roomId == roomId && isValidRoomId(data.roomId)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.avatarUrl is string && data.avatarUrl.size() <= 400
+        && data.role is string && data.role in ['master', 'owner', 'member', 'viewer']
+        && data.location is string && data.location in ['backstage', 'stage']
+        && data.slotIndex is int && data.slotIndex >= 0 && data.slotIndex <= 4
+        && ((data.location == 'backstage' && data.slotIndex == 0)
+            || (data.location == 'stage' && data.slotIndex >= 1 && data.slotIndex <= 4))
+        && data.camOn is bool
+        && data.micMuted is bool
+        && data.screenSharing is bool
+        && data.vdoStreamId is string && data.vdoStreamId.size() >= 1 && data.vdoStreamId.size() <= 96 && data.vdoStreamId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.isPublic is bool && data.isPublic == true
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPublicChat(data, roomId) {
+      return data.keys().hasAll([
+          'roomId', 'authorUid', 'authorName', 'authorAvatar',
+          'authorBadge', 'text', 'cashAmount', 'isPublic', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'authorUid', 'authorName', 'authorAvatar',
+          'authorBadge', 'text', 'cashAmount', 'isPublic', 'createdAt'
+        ])
+        && data.roomId is string && data.roomId == roomId && isValidRoomId(data.roomId)
+        && data.authorUid is string && data.authorUid == request.auth.uid && data.authorUid.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.authorAvatar is string && data.authorAvatar.size() <= 400
+        && data.authorBadge is string && data.authorBadge in ['Host', 'Stage', 'Viewer']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && data.cashAmount is int && data.cashAmount in [0, 50, 100, 500, 1000]
+        && data.isPublic is bool && data.isPublic == true
+        && data.createdAt == request.time;
+    }
+
+    function isValidPrivateChat(data, roomId) {
+      return data.keys().hasAll([
+          'roomId', 'authorUid', 'authorName', 'authorBadge', 'text', 'teamEmails', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'authorUid', 'authorName', 'authorBadge', 'text', 'teamEmails', 'createdAt'
+        ])
+        && data.roomId is string && data.roomId == roomId && isValidRoomId(data.roomId)
+        && data.authorUid is string && data.authorUid == request.auth.uid && data.authorUid.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.authorBadge is string && data.authorBadge in ['Master', 'Owner', 'Stage']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && data.teamEmails is list && data.teamEmails.size() >= 1 && data.teamEmails.size() <= 5
+        && data.teamEmails[0] is string && data.teamEmails[0].size() <= 160
+        && data.createdAt == request.time;
+    }
+
+    function isValidStageEvent(data, roomId) {
+      return data.keys().hasAll([
+          'roomId', 'authorUid', 'authorName', 'eventType', 'payload', 'amount', 'isPublic', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'authorUid', 'authorName', 'eventType', 'payload', 'amount', 'isPublic', 'createdAt'
+        ])
+        && data.roomId is string && data.roomId == roomId && isValidRoomId(data.roomId)
+        && data.authorUid is string && data.authorUid == request.auth.uid && data.authorUid.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.eventType is string && data.eventType in ['reaction', 'cash', 'sfx']
+        && data.payload is string && data.payload.size() >= 1 && data.payload.size() <= 40
+        && data.amount is int && data.amount in [0, 50, 100, 500, 1000]
+        && data.isPublic is bool && data.isPublic == true
+        && data.createdAt == request.time;
+    }
+
+    // --- Collection: /rooms/{roomId} (Multi-Client Isolated Rooms) ---
+    match /rooms/{roomId} {
+      allow get: if isSignedIn() && isValidRoomId(roomId);
+      // Strict multi-tenant isolation: ONLY Master Creator can enumerate all active rooms
+      allow list: if isMaster() && resource.data.isRoom == true;
+
+      allow create: if isVerified()
+        && isValidRoomId(roomId)
+        && isValidRoomConfig(incoming(), roomId)
+        && (
+          isMaster()
+          || (incoming().primaryOwnerUid == request.auth.uid)
+        );
+
+      allow update: if isVerified()
+        && isValidRoomId(roomId)
+        && isValidRoomConfig(incoming(), roomId)
+        && incoming().roomId == existing().roomId
+        && (
+          isMaster()
+          ||
+          (
+            existing().primaryOwnerUid == ''
+            && incoming().primaryOwnerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['primaryOwnerUid', 'primaryOwnerName', 'updatedAt'])
+          )
+          ||
+          (
+            existing().primaryOwnerUid == request.auth.uid
+            && incoming().primaryOwnerUid == existing().primaryOwnerUid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'studioName', 'theme', 'vdoRoomId', 'marqueeEnabled', 'marqueeText',
+              'bannerAnimation', 'stageLayout', 'camScale',
+              'cameraMovementEnabled', 'cameraMovementPreset',
+              'voiceGlowEnabled', 'floatingReactionsEnabled', 'nowPlayingEnabled',
+              'activeMusicTitle', 'activeMusicPlaying',
+              'pinnedChatId', 'pinnedChatAuthor', 'pinnedChatRole', 'pinnedChatAvatar', 'pinnedChatText',
+              'isLive', 'youtubeChannelName', 'youtubeBroadcastId', 'youtubeBroadcastTitle',
+              'youtubePrivacy', 'updatedAt'
+            ])
+          )
+          ||
+          (
+            isTrustedMember(roomId)
+            && incoming().primaryOwnerUid == existing().primaryOwnerUid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'pinnedChatId', 'pinnedChatAuthor', 'pinnedChatRole', 'pinnedChatAvatar', 'pinnedChatText',
+              'stageLayout', 'camScale', 'isLive', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isMaster() && isValidRoomId(roomId);
+
+      // --- Subcollection: /rooms/{roomId}/teamInvites/{inviteId} ---
+      match /teamInvites/{inviteId} {
+        allow get: if isVerified()
+          && isValidRoomId(roomId)
+          && inviteId in ['slot_1', 'slot_2', 'slot_3']
+          && (isMaster() || isPrimaryOwner(roomId) || resource.data.email == request.auth.token.email.lower());
+
+        allow list: if isVerified()
+          && (
+            isMaster()
+            || resource.data.ownerUid == request.auth.uid
+            || resource.data.email == request.auth.token.email.lower()
+          );
+
+        allow create: if isVerified()
+          && isValidRoomId(roomId)
+          && roomExists(roomId)
+          && isValidTeamInvite(incoming(), inviteId)
+          && isOwnerOrMaster(roomId);
+
+        allow update: if isVerified()
+          && isValidRoomId(roomId)
+          && roomExists(roomId)
+          && isValidTeamInvite(incoming(), inviteId)
+          && isOwnerOrMaster(roomId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'ownerUid', 'invitedByUid', 'createdAt']);
+
+        allow delete: if isVerified()
+          && isValidRoomId(roomId)
+          && inviteId in ['slot_1', 'slot_2', 'slot_3']
+          && isOwnerOrMaster(roomId);
+      }
+
+      // --- Subcollection: /rooms/{roomId}/participants/{participantUid} (4-Slot Stage) ---
+      match /participants/{participantUid} {
+        allow get: if isSignedIn() && isValidRoomId(roomId) && isValidId(participantUid);
+        allow list: if isSignedIn() && resource.data.roomId == roomId;
+
+        allow create: if isVerified()
+          && isValidRoomId(roomId)
+          && isValidId(participantUid)
+          && roomExists(roomId)
+          && isValidParticipant(incoming(), roomId, participantUid)
+          && participantUid == request.auth.uid
+          && (
+            (incoming().role == 'master' && isMaster())
+            || (incoming().role == 'owner' && isPrimaryOwner(roomId))
+            || (incoming().role == 'member' && isTrustedMember(roomId) && incoming().location == 'backstage' && incoming().slotIndex == 0)
+            || (incoming().role == 'viewer' && incoming().location == 'backstage' && incoming().slotIndex == 0)
+          );
+
+        allow update: if isVerified()
+          && isValidRoomId(roomId)
+          && isValidId(participantUid)
+          && isValidParticipant(incoming(), roomId, participantUid)
+          && incoming().uid == existing().uid
+          && incoming().roomId == existing().roomId
+          && incoming().role == existing().role
+          && (
+            isMaster()
+            ||
+            (
+              participantUid == request.auth.uid
+              && incoming().location == existing().location
+              && incoming().slotIndex == existing().slotIndex
+              && incoming().diff(existing()).affectedKeys().hasOnly(['camOn', 'micMuted', 'screenSharing', 'displayName', 'avatarUrl', 'vdoStreamId', 'updatedAt'])
+            )
+            ||
+            (
+              isRoomTeam(roomId)
+              && existing().camOn == true
+              && incoming().camOn == true
+              && incoming().location == 'stage'
+              && incoming().slotIndex >= 1 && incoming().slotIndex <= 4
+              && incoming().diff(existing()).affectedKeys().hasOnly(['location', 'slotIndex', 'vdoStreamId', 'updatedAt'])
+            )
+            ||
+            (
+              isRoomTeam(roomId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['location', 'slotIndex', 'micMuted', 'screenSharing', 'displayName', 'vdoStreamId', 'updatedAt'])
+              && (incoming().location == 'backstage' || incoming().location == existing().location)
+            )
+          );
+
+        allow delete: if isVerified()
+          && isValidRoomId(roomId)
+          && isValidId(participantUid)
+          && (participantUid == request.auth.uid || isRoomTeam(roomId));
+      }
+
+      // --- Subcollection: /rooms/{roomId}/publicChat/{msgId} ---
+      match /publicChat/{msgId} {
+        allow get: if isSignedIn() && isValidRoomId(roomId) && isValidId(msgId);
+        allow list: if isSignedIn() && resource.data.roomId == roomId;
+
+        allow create: if isVerified()
+          && isValidRoomId(roomId)
+          && isValidId(msgId)
+          && roomExists(roomId)
+          && isValidPublicChat(incoming(), roomId)
+          && (
+            (incoming().authorBadge == 'Host' && isOwnerOrMaster(roomId))
+            || (incoming().authorBadge == 'Stage' && isRoomTeam(roomId))
+            || (incoming().authorBadge == 'Viewer')
+          );
+
+        allow update: if false;
+        allow delete: if isVerified() && isValidRoomId(roomId) && isValidId(msgId) && isOwnerOrMaster(roomId);
+      }
+
+      // --- Subcollection: /rooms/{roomId}/privateChat/{msgId} ---
+      match /privateChat/{msgId} {
+        allow get: if isVerified()
+          && isValidRoomId(roomId)
+          && isValidId(msgId)
+          && isRoomTeam(roomId);
+
+        allow list: if isVerified()
+          && (
+            isMaster()
+            || resource.data.authorUid == request.auth.uid
+            || request.auth.token.email.lower() in resource.data.teamEmails
+          );
+
+        allow create: if isVerified()
+          && isValidRoomId(roomId)
+          && isValidId(msgId)
+          && roomExists(roomId)
+          && isValidPrivateChat(incoming(), roomId)
+          && isRoomTeam(roomId);
+
+        allow update: if false;
+        allow delete: if isVerified() && isValidRoomId(roomId) && isValidId(msgId) && isOwnerOrMaster(roomId);
+      }
+
+      // --- Subcollection: /rooms/{roomId}/stageEvents/{eventId} ---
+      match /stageEvents/{eventId} {
+        allow get: if isSignedIn() && isValidRoomId(roomId) && isValidId(eventId);
+        allow list: if isSignedIn() && resource.data.roomId == roomId;
+
+        allow create: if isVerified()
+          && isValidRoomId(roomId)
+          && isValidId(eventId)
+          && roomExists(roomId)
+          && isValidStageEvent(incoming(), roomId)
+          && (
+            incoming().eventType in ['reaction', 'cash']
+            || (incoming().eventType == 'sfx' && isRoomTeam(roomId))
+          );
+
+        allow update: if false;
+        allow delete: if isVerified() && isValidRoomId(roomId) && isValidId(eventId) && isOwnerOrMaster(roomId);
+      }
+    }
+  }
+}
