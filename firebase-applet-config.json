@@ -2,11 +2,11 @@
   "projectId": "lorstream-pro-studio",
   "appId": "1:947226847523:web:d7df2f08f5d7a793c90496",
   "apiKey": "AIzaSyB4296W6bnoqBFZ1XVVJSoAbEqHGoZa3hw",
-    "authDomain": "lorstream-pro-studio.firebaseapp.com",
+  "authDomain": "lorstream-pro-studio.firebaseapp.com",
   "firestoreDatabaseId": "(default)",
   "storageBucket": "lorstream-pro-studio.firebasestorage.app",
   "messagingSenderId": "947226847523",
   "measurementId": "",
-  "oauthClientId": "",
+    "oauthClientId": "947226847523-jki5k9prtjd5kvbn8ttf6ditdo1ote2f.apps.googleusercontent.com",
   "recaptchaSiteKey": ""
 }
