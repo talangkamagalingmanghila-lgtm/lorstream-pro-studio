@@ -96,6 +96,8 @@ export function buildStandaloneStudioHtml(config: StudioConfig): string {
     .pinned-banner { position:absolute; left:16px; bottom:44px; z-index:14; max-width:74%; display:flex; border-radius:10px; overflow:hidden; box-shadow:0 12px 32px rgba(0,0,0,.55); }
     .pinned-head { background:var(--accent); color:#fff; padding:4px 12px; font-size:12px; font-weight:700; display:flex; justify-content:space-between; gap:12px; }
     .pinned-msg { background:#fff; color:#0f172a; padding:8px 12px; font-size:14px; font-weight:600; }
+    .fm-overlay { position:absolute; inset:0; z-index:20; pointer-events:none; display:flex; align-items:center; justify-content:center; padding:16px; background:radial-gradient(circle, rgba(250,204,21,.22), transparent 68%); }
+    .fm-card { background:linear-gradient(90deg, rgba(4,120,87,.96), rgba(217,119,6,.96), rgba(162,28,175,.96)); border:2px solid #fde047; border-radius:16px; padding:16px 24px; text-align:center; box-shadow:0 0 36px rgba(250,204,21,.65); animation:chatPop .4s ease; }
   </style>
 </head>
 <body>
@@ -175,6 +177,12 @@ export function buildStandaloneStudioHtml(config: StudioConfig): string {
       <main class="stage-col">
         <div class="stage-wrap">
           <div id="stageGrid" class="stage-grid" style="width:100%;height:100%"></div>
+          <div id="fmOverlay" class="fm-overlay hidden">
+            <div class="fm-card">
+              <div id="fmSender" style="font-size:13px;font-weight:700;color:#fef08a;margin-bottom:4px"></div>
+              <div class="display" style="font-size:22px;font-weight:800;color:#fff">WOW CONGRATS! THANK YOU SA PAKULAY PO!</div>
+            </div>
+          </div>
           <div id="pinnedBanner" class="pinned-banner hidden">
             <div style="flex:1">
               <div class="pinned-head">
@@ -255,10 +263,22 @@ export function buildStandaloneStudioHtml(config: StudioConfig): string {
     };
     function renderStage() {
       const grid = document.getElementById('stageGrid');
+      const activeSlots = [1]; // Only render active participants (zero empty placeholder boxes)
       grid.style.width = state.scale + '%';
       grid.style.height = state.scale + '%';
-      grid.style.gridTemplateColumns = state.screenOnStage ? '3fr 1fr' : 'repeat(2,1fr)';
-      grid.style.gridTemplateRows = state.screenOnStage ? '1fr' : 'repeat(2,1fr)';
+      if (state.screenOnStage) {
+        grid.style.gridTemplateColumns = '3fr 1fr';
+        grid.style.gridTemplateRows = '1fr';
+      } else if (activeSlots.length <= 1) {
+        grid.style.gridTemplateColumns = '1fr';
+        grid.style.gridTemplateRows = '1fr';
+      } else if (activeSlots.length === 2) {
+        grid.style.gridTemplateColumns = 'repeat(2,1fr)';
+        grid.style.gridTemplateRows = '1fr';
+      } else {
+        grid.style.gridTemplateColumns = 'repeat(2,1fr)';
+        grid.style.gridTemplateRows = 'repeat(2,1fr)';
+      }
       grid.innerHTML = '';
       if (state.screenOnStage) {
         const scr = document.createElement('div');
@@ -279,29 +299,24 @@ export function buildStandaloneStudioHtml(config: StudioConfig): string {
         camHost.style.cssText = 'display:flex;flex-direction:column;gap:8px;height:100%';
         grid.appendChild(camHost);
       }
-      for (let i = 1; i <= 4; i++) {
+      activeSlots.forEach((i) => {
         const box = document.createElement('div');
         const vdoId = 'lorstream_' + state.roomId + '_slot_' + i;
-        if (i === 1) {
-          const tileAnim = state.camMotionEnabled && state.camMotionPreset === 'gentle-float' ? ' cam-motion-gentle-float' : '';
-          const feedAnim = state.camMotionEnabled && state.camMotionPreset !== 'gentle-float' ? ' cam-motion-' + state.camMotionPreset : '';
-          box.className = 'cam-slot' + (!state.micMuted ? ' voice-glow' : '') + tileAnim;
-          box.innerHTML = '<div class="cam-feed-wrap' + feedAnim + '"><div style="font-weight:700;font-size:15px">' + (state.camOn ? 'Camera Live' : 'Camera Off') + '</div><div class="mono" style="font-size:10px;color:var(--muted);margin-top:4px">' + vdoId + '</div></div>';
-          const lbl = document.createElement('div');
-          lbl.className = 'slot-label';
-          lbl.textContent = state.name + ' ✎';
-          lbl.onclick = () => {
-            const next = prompt('Edit channel/display name:', state.name);
-            if (next && next.trim()) { state.name = next.trim(); renderStage(); }
-          };
-          box.appendChild(lbl);
-        } else {
-          box.className = 'cam-slot empty';
-          box.textContent = 'Empty Slot #' + i;
-        }
+        const tileAnim = state.camMotionEnabled && state.camMotionPreset === 'gentle-float' ? ' cam-motion-gentle-float' : '';
+        const feedAnim = state.camMotionEnabled && state.camMotionPreset !== 'gentle-float' ? ' cam-motion-' + state.camMotionPreset : '';
+        box.className = 'cam-slot' + (!state.micMuted ? ' voice-glow' : '') + tileAnim;
+        box.innerHTML = '<div class="cam-feed-wrap' + feedAnim + '"><div style="font-weight:700;font-size:15px">' + (state.camOn ? 'Camera Live' : 'Camera Off') + '</div><div class="mono" style="font-size:10px;color:var(--muted);margin-top:4px">' + vdoId + '</div></div>';
+        const lbl = document.createElement('div');
+        lbl.className = 'slot-label';
+        lbl.textContent = state.name + ' ✎';
+        lbl.onclick = () => {
+          const next = prompt('Edit channel/display name:', state.name);
+          if (next && next.trim()) { state.name = next.trim(); renderStage(); }
+        };
+        box.appendChild(lbl);
         if (state.screenOnStage) box.style.flex = '1';
         camHost.appendChild(box);
-      }
+      });
     }
     function renderChat() {
       const list = document.getElementById('chatList');
@@ -427,11 +442,23 @@ export function buildStandaloneStudioHtml(config: StudioConfig): string {
       });
     };
     document.getElementById('btnUnpin').onclick = () => { state.pinnedId = ''; document.getElementById('pinnedBanner').classList.add('hidden'); renderChat(); };
+    let fmTimer = null;
+    function triggerStandaloneFlyingMoney(author, emoji) {
+      document.getElementById('fmSender').textContent = '✨ ' + author + ' ' + (emoji || '💸');
+      document.getElementById('fmOverlay').classList.remove('hidden');
+      if (fmTimer) clearTimeout(fmTimer);
+      fmTimer = setTimeout(() => {
+        document.getElementById('fmOverlay').classList.add('hidden');
+      }, 6000);
+    }
     document.getElementById('chatForm').onsubmit = (e) => {
       e.preventDefault();
       const inp = document.getElementById('chatInput');
-      if (!inp.value.trim()) return;
-      state.messages.push({ id: String(Date.now()), author: state.name, text: inp.value.trim() });
+      const txt = inp.value.trim();
+      if (!txt) return;
+      state.messages.push({ id: String(Date.now()), author: state.name, text: txt });
+      const fmMatch = txt.match(/(💸|💵|💰|🤑)/u);
+      if (fmMatch) triggerStandaloneFlyingMoney(state.name, fmMatch[1]);
       inp.value = ''; renderChat();
     };
   </script>

@@ -13,27 +13,30 @@ import {
   CircleUserRound,
   Film,
   GripHorizontal,
-  User,
+  Sparkles,
+  Video,
 } from 'lucide-react';
 import {
   buildVdoRoomId,
   buildVdoStreamId,
-  CASH_ALERT_META,
-  GENERATED_ASSETS,
+  type AudioCaptureMode,
   type CameraOffMode,
   type FloatingReactionItem,
-  type FlyingCashItem,
+  type FlyingMoneyCelebrationItem,
   type LocalMediaAssets,
   type Participant,
   type SlotCameraOffConfig,
   type StudioConfig,
 } from '../types/studio';
+import { StageBackdrop3D } from './StageBackdrop3D';
 
 interface BroadcastStageProps {
   config: StudioConfig;
   currentUid: string;
   stageParticipants: Participant[];
   canManageStage: boolean;
+  isHostOrMaster: boolean;
+  audioMode: AudioCaptureMode;
   vdoEmbedMode: boolean;
   localCameraStream: MediaStream | null;
   localScreenStream: MediaStream | null;
@@ -57,7 +60,7 @@ interface BroadcastStageProps {
   activeBumper: 'intro' | 'outro' | null;
   onStopBumper: () => void;
   floatingReactions: FloatingReactionItem[];
-  flyingCashAlerts: FlyingCashItem[];
+  flyingMoneyCelebrations: FlyingMoneyCelebrationItem[];
   onMuteParticipant: (participant: Participant) => void;
   onLowerParticipant: (participant: Participant) => void;
   onUnpinChat: () => void;
@@ -100,6 +103,8 @@ export const BroadcastStage: React.FC<BroadcastStageProps> = ({
   currentUid,
   stageParticipants,
   canManageStage,
+  isHostOrMaster,
+  audioMode,
   vdoEmbedMode,
   localCameraStream,
   localScreenStream,
@@ -116,7 +121,7 @@ export const BroadcastStage: React.FC<BroadcastStageProps> = ({
   activeBumper,
   onStopBumper,
   floatingReactions,
-  flyingCashAlerts,
+  flyingMoneyCelebrations,
   onMuteParticipant,
   onLowerParticipant,
   onUnpinChat,
@@ -127,6 +132,12 @@ export const BroadcastStage: React.FC<BroadcastStageProps> = ({
   const [nameDraft, setNameDraft] = useState('');
   const [isResizing, setIsResizing] = useState(false);
 
+  // Aggregate peak audio energy across active stage participants so the 3D mic & EQ bars react live
+  const maxStageAudioLevel = stageParticipants.reduce((max, p) => {
+    if (p.micMuted) return max;
+    return Math.max(max, voiceLevels[p.uid] || 0);
+  }, 0);
+
   // Only render the shared screen on the main 16:9 stage when explicitly pushed via "Add to Screen"
   const isScreenShareLayout =
     screenShareOnStage ||
@@ -135,14 +146,13 @@ export const BroadcastStage: React.FC<BroadcastStageProps> = ({
   const layout = config.stageLayout || 'grid';
   const camScale = Math.max(40, Math.min(100, config.camScale ?? 100));
   const bannerAnim = config.bannerAnimation || 'marquee';
+  const stageBgPreset = config.stageBgPreset || 'neon-mic-3d';
 
-  // Map fixed 4-Slot Stage (Slots 1, 2, 3, 4) so unoccupied slots always render clean dark Empty Slot boxes
-  const slotEntries: { slotNumber: 1 | 2 | 3 | 4; participant: Participant | null }[] = (
-    [1, 2, 3, 4] as const
-  ).map((slotNumber) => ({
-    slotNumber,
-    participant: stageParticipants.find((p) => p.slotIndex === slotNumber) || null,
-  }));
+  // Dynamic Active-Only Stage Participants (Sorted by slotIndex, zero empty slot placeholders)
+  const activeStageParticipants = [...stageParticipants].sort(
+    (a, b) => a.slotIndex - b.slotIndex
+  );
+  const activeCount = activeStageParticipants.length;
 
   const startRename = (p: Participant) => {
     setEditingUid(p.uid);
@@ -172,7 +182,6 @@ export const BroadcastStage: React.FC<BroadcastStageProps> = ({
     const onMove = (ev: PointerEvent) => {
       const dx = ev.clientX - startX;
       const dy = ev.clientY - startY;
-      // Combine primary drag delta relative to layout orientation
       let deltaPct = 0;
       if (layout === 'side') {
         deltaPct = (-dx / stageWidth) * 140;
@@ -195,23 +204,22 @@ export const BroadcastStage: React.FC<BroadcastStageProps> = ({
     window.addEventListener('pointerup', onUp);
   };
 
-  const renderEmptySlot = (slotNumber: 1 | 2 | 3 | 4, compact = false) => (
-    <div
-      key={`empty_${slotNumber}`}
-      className={`relative rounded-lg border border-dashed bg-[#0A0E17]/80 flex flex-col items-center justify-center text-center p-2.5 ${
-        compact ? 'flex-1 min-h-0' : 'h-full min-h-[100px]'
-      }`}
-      style={{ borderColor: 'var(--studio-border)' }}
-    >
-      <div className="w-8 h-8 rounded-full bg-slate-900/90 border border-slate-800 flex items-center justify-center text-slate-600 mb-1">
-        <User className="w-4 h-4" />
-      </div>
-      <div className="text-xs font-semibold text-slate-400">Empty Slot</div>
-      <div className="font-mono-tabular text-[10px] text-slate-600 mt-0.5">
-        Slot #{slotNumber}
-      </div>
-    </div>
-  );
+  // Dynamic CSS Grid classes based on active participant count (1 = full stage, 2 = 2-col split, 3-4 = 2x2 grid)
+  const dynamicGridClasses =
+    activeCount <= 1
+      ? 'grid-cols-1 grid-rows-1'
+      : activeCount === 2
+        ? 'grid-cols-2 grid-rows-1'
+        : 'grid-cols-2 grid-rows-2';
+
+  const dynamicTopBarColsClass =
+    activeCount <= 1
+      ? 'grid-cols-1'
+      : activeCount === 2
+        ? 'grid-cols-2'
+        : activeCount === 3
+          ? 'grid-cols-3'
+          : 'grid-cols-4';
 
   const renderCameraTile = (p: Participant, compact = false) => {
     const isSelf = p.uid === currentUid;
@@ -227,10 +235,11 @@ export const BroadcastStage: React.FC<BroadcastStageProps> = ({
 
     const isolatedRoom = config.vdoRoomId || buildVdoRoomId(config.roomId);
     const isolatedStreamId = buildVdoStreamId(config.roomId, p.slotIndex);
+    const stereoParam = audioMode === 'stereo' ? '&stereo=1&noap' : '';
     const vdoUrl = isSelf
       ? `https://vdo.ninja/?room=${encodeURIComponent(isolatedRoom)}&push=${encodeURIComponent(
           isolatedStreamId
-        )}&cleanoutput&autostart`
+        )}${stereoParam}&cleanoutput&autostart`
       : `https://vdo.ninja/?room=${encodeURIComponent(isolatedRoom)}&view=${encodeURIComponent(
           isolatedStreamId
         )}&cleanoutput&autostart`;
@@ -487,39 +496,86 @@ export const BroadcastStage: React.FC<BroadcastStageProps> = ({
                 />
               )}
               <span className="truncate">{p.displayName}</span>
+              {p.micMuted && (
+                <span className="px-1.5 py-0.2 rounded bg-rose-600 text-[9px] font-bold tracking-wider text-white shrink-0">
+                  MUTED
+                </span>
+              )}
               {canRename && <Pencil className="w-3 h-3 text-slate-400 shrink-0" />}
             </button>
           )}
         </div>
 
-        {/* Team / Owner Quick Hover Controls */}
-        {canManageStage && (
-          <div className="absolute top-2 right-2 z-20 flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+        {/* Always-Visible Individual Mic Mute / Unmute Button (Host remote control + Self toggle) + Lower Control */}
+        <div className="absolute top-2 right-2 z-20 flex items-center gap-1.5">
+          {isSelf || isHostOrMaster ? (
             <button
               type="button"
               onClick={() => onMuteParticipant(p)}
-              title={p.micMuted ? 'Unmute microphone' : 'Mute microphone'}
-              className="h-7 px-2 rounded bg-black/85 hover:bg-slate-800 border border-white/15 text-white text-[11px] font-medium flex items-center gap-1 cursor-pointer"
+              title={
+                p.micMuted
+                  ? isSelf
+                    ? 'Unmute your microphone'
+                    : `Remotely unmute ${p.displayName}`
+                  : isSelf
+                    ? 'Mute your microphone'
+                    : `Remotely mute ${p.displayName}`
+              }
+              className={`h-7 px-2.5 rounded-md border text-white text-[11px] font-bold flex items-center gap-1.5 shadow-lg transition-all cursor-pointer ${
+                p.micMuted
+                  ? 'bg-rose-600 hover:bg-rose-500 border-rose-300/80 shadow-[0_0_12px_rgba(225,29,72,0.55)]'
+                  : 'bg-emerald-600/90 hover:bg-emerald-500 border-emerald-300/60 shadow-[0_0_10px_rgba(16,185,129,0.35)]'
+              }`}
             >
-              {p.micMuted ? <Mic className="w-3 h-3" /> : <MicOff className="w-3 h-3" />}
-              <span>{p.micMuted ? 'Unmute' : 'Mute'}</span>
+              {p.micMuted ? (
+                <>
+                  <MicOff className="w-3.5 h-3.5 shrink-0" />
+                  <span>MUTED</span>
+                </>
+              ) : (
+                <>
+                  <Mic className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">LIVE</span>
+                </>
+              )}
             </button>
+          ) : (
+            <div
+              title={p.micMuted ? `${p.displayName} is muted` : `${p.displayName} mic live`}
+              className={`h-7 px-2 rounded-md border text-white text-[10px] font-bold flex items-center gap-1 shadow-md ${
+                p.micMuted
+                  ? 'bg-rose-600/95 border-rose-300/70'
+                  : 'bg-emerald-600/80 border-emerald-300/50'
+              }`}
+            >
+              {p.micMuted ? (
+                <>
+                  <MicOff className="w-3 h-3 shrink-0" />
+                  <span>MUTED</span>
+                </>
+              ) : (
+                <Mic className="w-3 h-3 shrink-0" />
+              )}
+            </div>
+          )}
+
+          {canManageStage && (
             <button
               type="button"
               onClick={() => onLowerParticipant(p)}
               title="Lower guest to backstage"
-              className="h-7 px-2 rounded bg-black/85 hover:bg-rose-700 border border-white/15 text-white text-[11px] font-medium flex items-center gap-1 cursor-pointer"
+              className="h-7 px-2 rounded-md bg-black/80 hover:bg-rose-700 border border-white/20 text-white text-[11px] font-medium flex items-center gap-1 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
             >
               <ArrowDownToLine className="w-3 h-3" />
-              <span>Lower</span>
+              <span className="hidden md:inline">Lower</span>
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     );
   };
 
-  // Compute resizable camera grid wrapper styles for the 4 layouts (Equal Grid, Side Strip, Center Stage, Top Bar)
+  // Compute dynamic active-only camera grid wrapper styles (no empty placeholder boxes)
   const renderResizableCameraGrid = () => {
     if (isScreenShareLayout) {
       const stripWidthPct = Math.round(18 + ((camScale - 40) / 60) * 18); // 18% to 36%
@@ -560,35 +616,46 @@ export const BroadcastStage: React.FC<BroadcastStageProps> = ({
             )}
           </div>
 
-          {/* Resizable Vertical Camera Side Strip */}
-          <div
-            className="relative flex flex-col gap-2 min-h-0 shrink-0"
-            style={{ width: `${stripWidthPct}%` }}
-          >
-            {slotEntries.map(({ slotNumber, participant }) =>
-              participant
-                ? renderCameraTile(participant, true)
-                : renderEmptySlot(slotNumber, true)
-            )}
+          {/* Resizable Vertical Camera Side Strip (Active participants only) */}
+          {activeCount > 0 && (
+            <div
+              className="relative flex flex-col gap-2 min-h-0 shrink-0 transition-all duration-300"
+              style={{ width: `${stripWidthPct}%` }}
+            >
+              {activeStageParticipants.map((participant) => renderCameraTile(participant, true))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // No active participants on stage yet: show clean dark standby prompt (zero numbered empty slots)
+    if (activeCount === 0) {
+      return (
+        <div className="w-full h-full flex items-center justify-center">
+          <div className="px-6 py-5 rounded-xl bg-black/60 backdrop-blur-md border border-white/10 text-center max-w-sm">
+            <div className="w-11 h-11 rounded-full bg-slate-900 border border-white/10 flex items-center justify-center text-slate-400 mx-auto mb-2.5">
+              <Video className="w-5 h-5" />
+            </div>
+            <p className="font-display text-sm font-semibold text-white">Stage Ready</p>
+            <p className="text-xs text-slate-400 mt-1">
+              Turn on your camera or promote a guest from Backstage to appear live on stage.
+            </p>
           </div>
         </div>
       );
     }
 
-    // Standard 4 Layouts with Cam Scale (40% - 100%) + Draggable Resize Handle
+    // Standard 4 Layouts with Dynamic Active-Only Slots + Draggable Resize Handle
     if (layout === 'side') {
       const widthPct = Math.round(22 + ((camScale - 40) / 60) * 26); // 22% to 48%
       return (
         <div className="w-full h-full flex justify-end items-stretch">
           <div
-            className="relative flex flex-col gap-2 h-full"
+            className="relative flex flex-col gap-2 h-full transition-all duration-300"
             style={{ width: `${widthPct}%` }}
           >
-            {slotEntries.map(({ slotNumber, participant }) =>
-              participant
-                ? renderCameraTile(participant, true)
-                : renderEmptySlot(slotNumber, true)
-            )}
+            {activeStageParticipants.map((participant) => renderCameraTile(participant, true))}
             {canManageStage && (
               <div
                 onPointerDown={handleResizePointerDown}
@@ -610,14 +677,10 @@ export const BroadcastStage: React.FC<BroadcastStageProps> = ({
       return (
         <div className="w-full h-full flex flex-col justify-start items-center">
           <div
-            className="relative grid grid-cols-4 gap-2 w-full"
+            className={`relative grid ${dynamicTopBarColsClass} gap-2 w-full transition-all duration-300`}
             style={{ height: `${heightPct}%` }}
           >
-            {slotEntries.map(({ slotNumber, participant }) =>
-              participant
-                ? renderCameraTile(participant, true)
-                : renderEmptySlot(slotNumber, true)
-            )}
+            {activeStageParticipants.map((participant) => renderCameraTile(participant, true))}
             {canManageStage && (
               <div
                 onPointerDown={handleResizePointerDown}
@@ -639,14 +702,10 @@ export const BroadcastStage: React.FC<BroadcastStageProps> = ({
       return (
         <div className="w-full h-full flex items-center justify-center">
           <div
-            className="relative grid grid-cols-2 grid-rows-2 gap-2.5"
+            className={`relative grid ${dynamicGridClasses} gap-2.5 transition-all duration-300`}
             style={{ width: `${boxPct}%`, height: `${boxPct}%` }}
           >
-            {slotEntries.map(({ slotNumber, participant }) =>
-              participant
-                ? renderCameraTile(participant, false)
-                : renderEmptySlot(slotNumber, false)
-            )}
+            {activeStageParticipants.map((participant) => renderCameraTile(participant, false))}
             {canManageStage && (
               <div
                 onPointerDown={handleResizePointerDown}
@@ -663,18 +722,14 @@ export const BroadcastStage: React.FC<BroadcastStageProps> = ({
       );
     }
 
-    // Default: Equal Grid ('grid') — 4-slot 2x2 broadcast grid with scalable width/height (40% - 100%) + draggable resize handle
+    // Default: Equal Grid ('grid') — 1 active = full stage, 2 = side-by-side split, 3-4 = clean 2x2 grid (zero empty slots)
     return (
       <div className="w-full h-full flex items-center justify-center">
         <div
-          className="relative grid grid-cols-2 grid-rows-2 gap-2.5"
+          className={`relative grid ${dynamicGridClasses} gap-2.5 transition-all duration-300`}
           style={{ width: `${camScale}%`, height: `${camScale}%` }}
         >
-          {slotEntries.map(({ slotNumber, participant }) =>
-            participant
-              ? renderCameraTile(participant, false)
-              : renderEmptySlot(slotNumber, false)
-          )}
+          {activeStageParticipants.map((participant) => renderCameraTile(participant, false))}
           {canManageStage && (
             <div
               onPointerDown={handleResizePointerDown}
@@ -697,25 +752,15 @@ export const BroadcastStage: React.FC<BroadcastStageProps> = ({
       className="relative w-full aspect-video rounded-xl overflow-hidden border bg-[#060910] select-none"
       style={{ borderColor: 'var(--studio-stage-border)' }}
     >
-      {/* Layer 0: Stage Background (.mp4/.webm upload or subtle studio backdrop) */}
-      {mediaAssets.stageBgVideoUrl ? (
-        <video
-          src={mediaAssets.stageBgVideoUrl}
-          autoPlay
-          loop
-          muted
-          playsInline
-          className="absolute inset-0 w-full h-full object-cover opacity-75"
-        />
-      ) : (
-        <img
-          src={GENERATED_ASSETS.studioBackdrop}
-          alt="Studio Stage Backdrop"
-          referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover opacity-30"
-        />
-      )}
-      <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-black/45 pointer-events-none" />
+      {/* Layer 0: Interactive Animated 3D Microphone Broadcast Studio Backdrop (or Selected Theme / Custom Upload / URL) */}
+      <StageBackdrop3D
+        preset={stageBgPreset}
+        customUrl={config.stageBgCustomUrl || ''}
+        uploadedUrl={mediaAssets.stageBgVideoUrl}
+        uploadedIsVideo={mediaAssets.stageBgIsVideo}
+        audioLevel={maxStageAudioLevel}
+        musicPlaying={config.activeMusicPlaying}
+      />
 
       {/* Top Left HUD: Live Status + Now Playing Music Equalizer Badge */}
       <div className="absolute top-2.5 left-3 z-20 flex flex-wrap items-center gap-2">
@@ -798,25 +843,81 @@ export const BroadcastStage: React.FC<BroadcastStageProps> = ({
         </div>
       )}
 
-      {/* Layer 5: Flying Cash Alerts (₱50 Orange, ₱100 Red, ₱500 Pink, ₱1,000 Blue) */}
-      {flyingCashAlerts.length > 0 && (
-        <div className="absolute inset-x-0 top-14 z-30 flex flex-col items-center gap-2 pointer-events-none px-4">
-          {flyingCashAlerts.map((alert) => {
-            const meta = CASH_ALERT_META[alert.amount];
+      {/* Layer 5: Automatic Flying Money Full-Stage Celebration Overlay (6s Auto-Dismiss) */}
+      {flyingMoneyCelebrations.length > 0 && (
+        <div
+          className="absolute inset-0 z-30 pointer-events-none overflow-hidden flex items-center justify-center p-4"
+          aria-live="polite"
+        >
+          {flyingMoneyCelebrations.slice(-1).map((celebration) => {
+            const particles = [
+              { emoji: '💸', left: '4%', delay: '0s', dur: '4.1s', drift: '28px', size: 'text-3xl sm:text-4xl' },
+              { emoji: '💵', left: '11%', delay: '0.35s', dur: '4.6s', drift: '-24px', size: 'text-2xl sm:text-3xl' },
+              { emoji: '💰', left: '18%', delay: '0.15s', dur: '4.3s', drift: '32px', size: 'text-3xl sm:text-4xl' },
+              { emoji: '✨', left: '24%', delay: '0.55s', dur: '3.9s', drift: '-18px', size: 'text-2xl' },
+              { emoji: '🤑', left: '31%', delay: '0.25s', dur: '4.5s', drift: '22px', size: 'text-3xl' },
+              { emoji: '💸', left: '38%', delay: '0.65s', dur: '4.0s', drift: '-30px', size: 'text-4xl' },
+              { emoji: '🎉', left: '45%', delay: '0.1s', dur: '4.4s', drift: '20px', size: 'text-3xl' },
+              { emoji: '💵', left: '52%', delay: '0.45s', dur: '4.2s', drift: '-26px', size: 'text-3xl sm:text-4xl' },
+              { emoji: '💰', left: '59%', delay: '0.2s', dur: '4.7s', drift: '26px', size: 'text-3xl' },
+              { emoji: '💸', left: '66%', delay: '0.7s', dur: '3.9s', drift: '-22px', size: 'text-4xl' },
+              { emoji: '🤑', left: '73%', delay: '0.3s', dur: '4.5s', drift: '30px', size: 'text-2xl sm:text-3xl' },
+              { emoji: '✨', left: '79%', delay: '0.6s', dur: '4.1s', drift: '-20px', size: 'text-2xl' },
+              { emoji: '💵', left: '85%', delay: '0.12s', dur: '4.6s', drift: '24px', size: 'text-3xl' },
+              { emoji: '💸', left: '91%', delay: '0.4s', dur: '4.2s', drift: '-28px', size: 'text-4xl' },
+              { emoji: '🎉', left: '15%', delay: '1.15s', dur: '4.3s', drift: '24px', size: 'text-3xl' },
+              { emoji: '💸', left: '28%', delay: '1.45s', dur: '4.0s', drift: '-26px', size: 'text-4xl' },
+              { emoji: '💰', left: '49%', delay: '1.25s', dur: '4.4s', drift: '22px', size: 'text-3xl' },
+              { emoji: '💵', left: '68%', delay: '1.55s', dur: '4.1s', drift: '-24px', size: 'text-3xl' },
+              { emoji: '🤑', left: '82%', delay: '1.35s', dur: '4.3s', drift: '20px', size: 'text-3xl' },
+              { emoji: '💸', left: '94%', delay: '1.65s', dur: '3.9s', drift: '-22px', size: 'text-3xl' },
+            ];
+
             return (
-              <div
-                key={alert.id}
-                className={`animate-fly-cash rounded-xl border-2 ${meta.bg} ${meta.border} ${meta.text} shadow-2xl px-5 py-2.5 flex items-center gap-3`}
-              >
-                <span className="font-mono-tabular text-xl font-bold tracking-tight">
-                  {meta.label}
-                </span>
-                <div className="h-6 w-px bg-white/30" />
-                <div className="text-left">
-                  <div className="text-xs font-semibold opacity-90">Cash Alert</div>
-                  <div className="text-sm font-bold leading-tight">{alert.authorName}</div>
+              <React.Fragment key={celebration.id}>
+                {/* Radiant Full-Stage Celebratory Aura */}
+                <div className="absolute inset-0 bg-gradient-to-t from-emerald-500/20 via-amber-400/10 to-fuchsia-500/15 animate-pulse" />
+
+                {/* Flying Money Particle Burst Across Full Stage */}
+                {particles.map((pt, idx) => (
+                  <span
+                    key={`${celebration.id}_p_${idx}`}
+                    className={`absolute bottom-0 animate-flying-money-particle drop-shadow-[0_4px_12px_rgba(0,0,0,0.65)] ${pt.size}`}
+                    style={
+                      {
+                        left: pt.left,
+                        '--fm-delay': pt.delay,
+                        '--fm-dur': pt.dur,
+                        '--fm-drift': pt.drift,
+                      } as React.CSSProperties
+                    }
+                  >
+                    {pt.emoji}
+                  </span>
+                ))}
+
+                {/* Celebratory Full-Stage Banner Card */}
+                <div className="animate-celebration-banner relative z-10 max-w-[90%] sm:max-w-[78%] w-full">
+                  <div className="animate-celebration-glow relative overflow-hidden rounded-2xl border-2 border-amber-300 bg-gradient-to-r from-emerald-700/95 via-amber-500/95 to-fuchsia-700/95 px-5 py-4 sm:px-8 sm:py-5 text-center shadow-2xl backdrop-blur-md">
+                    {/* Animated Diagonal Shimmer Sweep */}
+                    <div className="animate-celebration-shimmer pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/35 to-transparent" />
+
+                    <div className="relative z-10 flex flex-col items-center gap-1.5">
+                      <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-black/45 border border-amber-200/70 text-amber-200 text-xs sm:text-sm font-bold tracking-wide shadow-md">
+                        <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
+                        <span className="truncate max-w-[260px] sm:max-w-[400px]">
+                          {celebration.senderName}
+                        </span>
+                        <span aria-hidden="true">{celebration.triggerEmoji}</span>
+                      </div>
+
+                      <h2 className="font-display text-lg sm:text-2xl md:text-3xl font-extrabold tracking-tight text-white drop-shadow-[0_3px_12px_rgba(0,0,0,0.65)] leading-tight">
+                        {celebration.headline}
+                      </h2>
+                    </div>
+                  </div>
                 </div>
-              </div>
+              </React.Fragment>
             );
           })}
         </div>

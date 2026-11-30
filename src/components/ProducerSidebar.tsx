@@ -35,12 +35,14 @@ import {
   FIELD_LIMITS,
   MASTER_CREATOR_EMAIL,
   sanitizeRoomId,
+  STAGE_BG_PRESETS,
   type BannerAnimation,
   type CameraMovementPreset,
   type CustomSfxItem,
   type LocalMediaAssets,
   type RoomSummary,
   type SavedBanner,
+  type StageBackgroundPreset,
   type StudioConfig,
   type StudioTheme,
   type TeamInvite,
@@ -161,6 +163,7 @@ export const ProducerSidebar: React.FC<ProducerSidebarProps> = ({
   const [newBannerAnim, setNewBannerAnim] = useState<BannerAnimation>('marquee');
   const [editingBannerId, setEditingBannerId] = useState<string | null>(null);
   const [editingBannerText, setEditingBannerText] = useState('');
+  const [customBgUrlDraft, setCustomBgUrlDraft] = useState(config.stageBgCustomUrl || '');
 
   const handleInviteSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -476,37 +479,113 @@ export const ProducerSidebar: React.FC<ProducerSidebarProps> = ({
               </div>
             </div>
 
-            {/* Stage Background Video (.mp4 / .webm) */}
-            <div className="space-y-2 pt-3 border-t border-[var(--studio-border)]">
+            {/* Stage Background / Theme Switcher (4 Animated 3D Presets + Custom Upload / Synced URL) */}
+            <div className="space-y-2.5 pt-3 border-t border-[var(--studio-border)]">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-slate-300">
-                  Stage Background (.mp4 / .webm)
+                  Stage Background / Theme
                 </span>
-                {mediaAssets.stageBgVideoUrl && (
-                  <button
-                    type="button"
-                    onClick={() => onClearMedia('stageBg')}
-                    className="text-[11px] text-rose-400 hover:text-rose-300 cursor-pointer"
-                  >
-                    Clear
-                  </button>
-                )}
+                <span className="text-[10px] font-semibold text-cyan-300">Synced Live</span>
               </div>
-              <label className="flex items-center justify-center gap-2 h-9 px-3 rounded-lg studio-surface-elevated border border-dashed text-xs font-medium text-slate-200 hover:border-slate-400 cursor-pointer">
-                <Upload className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">
-                  {mediaAssets.stageBgVideoName || 'Upload looping video background'}
-                </span>
-                <input
-                  type="file"
-                  accept="video/mp4,video/webm"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) onUploadMedia('stageBg', f);
+
+              <div className="space-y-1.5">
+                {(Object.keys(STAGE_BG_PRESETS) as StageBackgroundPreset[]).map((presetKey) => {
+                  const meta = STAGE_BG_PRESETS[presetKey];
+                  const active = (config.stageBgPreset || 'neon-mic-3d') === presetKey;
+                  return (
+                    <button
+                      key={presetKey}
+                      type="button"
+                      onClick={() => onUpdateConfig({ stageBgPreset: presetKey })}
+                      className={`w-full p-2 rounded-lg border text-left transition-all flex items-center gap-2.5 cursor-pointer ${
+                        active
+                          ? 'bg-sky-950/45 border-cyan-400 text-white shadow-[0_0_12px_rgba(6,182,212,0.28)]'
+                          : 'studio-surface-elevated border-[var(--studio-border)] text-slate-300 hover:border-slate-500'
+                      }`}
+                    >
+                      <div
+                        className={`w-9 h-7 rounded-md bg-gradient-to-br ${meta.previewGradient} border border-white/15 shrink-0 flex items-center justify-center`}
+                      >
+                        <Mic className="w-3.5 h-3.5 text-white/85" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[11px] font-semibold text-white truncate">
+                          {meta.label}
+                        </div>
+                        <div className="text-[10px] text-slate-400 truncate">
+                          {meta.description}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Option 5: Custom Background File Upload (Image/GIF/MP4/WebM) or Synced URL */}
+              <div className="p-2.5 rounded-lg studio-surface-elevated border space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-slate-200">
+                    Custom Upload / URL
+                  </span>
+                  {(mediaAssets.stageBgVideoUrl || config.stageBgCustomUrl) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClearMedia('stageBg');
+                        setCustomBgUrlDraft('');
+                        onUpdateConfig({ stageBgCustomUrl: '', stageBgPreset: 'neon-mic-3d' });
+                      }}
+                      className="text-[10px] text-rose-400 hover:text-rose-300 cursor-pointer"
+                    >
+                      Reset to 3D Mic
+                    </button>
+                  )}
+                </div>
+
+                <label className="flex items-center justify-center gap-2 h-8 px-2.5 rounded-lg bg-black/40 border border-dashed border-white/20 text-[11px] font-medium text-slate-200 hover:border-cyan-400 cursor-pointer">
+                  <Upload className="w-3.5 h-3.5 shrink-0 text-cyan-400" />
+                  <span className="truncate">
+                    {mediaAssets.stageBgVideoName || 'Upload Image / GIF / MP4 / WebM'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="video/mp4,video/webm,image/gif,image/png,image/jpeg,image/webp"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) {
+                        onUploadMedia('stageBg', f);
+                        onUpdateConfig({ stageBgPreset: 'custom' });
+                      }
+                    }}
+                  />
+                </label>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const cleaned = customBgUrlDraft.trim().slice(0, 500);
+                    if (!cleaned) return;
+                    onUpdateConfig({ stageBgCustomUrl: cleaned, stageBgPreset: 'custom' });
                   }}
-                />
-              </label>
+                  className="flex items-center gap-1.5"
+                >
+                  <input
+                    type="url"
+                    maxLength={500}
+                    value={customBgUrlDraft}
+                    onChange={(e) => setCustomBgUrlDraft(e.target.value)}
+                    placeholder="https://... (.mp4, .gif, .jpg, .png)"
+                    className="flex-1 min-w-0 h-8 px-2 rounded-md bg-black/45 border border-[var(--studio-border)] text-[11px] text-white focus:outline-none focus:border-cyan-400"
+                  />
+                  <button
+                    type="submit"
+                    className="h-8 px-2.5 rounded-md bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+                  >
+                    Apply
+                  </button>
+                </form>
+              </div>
             </div>
 
             {/* Top-Right Logo Watermark (.gif / image) */}

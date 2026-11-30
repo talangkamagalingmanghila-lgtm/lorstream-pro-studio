@@ -86,6 +86,7 @@ service cloud.firestore {
           'roomId', 'isRoom', 'studioName', 'theme', 'primaryOwnerUid', 'primaryOwnerName', 'vdoRoomId',
           'marqueeEnabled', 'marqueeText', 'bannerAnimation', 'stageLayout', 'camScale',
           'cameraMovementEnabled', 'cameraMovementPreset',
+          'stageBgPreset', 'stageBgCustomUrl',
           'voiceGlowEnabled', 'floatingReactionsEnabled',
           'nowPlayingEnabled', 'activeMusicTitle', 'activeMusicPlaying',
           'pinnedChatId', 'pinnedChatAuthor', 'pinnedChatRole', 'pinnedChatAvatar', 'pinnedChatText',
@@ -106,6 +107,8 @@ service cloud.firestore {
         && (!('camScale' in data) || (data.camScale is int && data.camScale >= 40 && data.camScale <= 100))
         && (!('cameraMovementEnabled' in data) || data.cameraMovementEnabled is bool)
         && (!('cameraMovementPreset' in data) || (data.cameraMovementPreset is string && data.cameraMovementPreset in ['slow-breathe', 'gentle-float', 'cinematic-pan', 'heartbeat-groove']))
+        && (!('stageBgPreset' in data) || (data.stageBgPreset is string && data.stageBgPreset in ['neon-mic-3d', 'gold-podcast-3d', 'cyber-equalizer-3d', 'classic-dark', 'custom']))
+        && (!('stageBgCustomUrl' in data) || (data.stageBgCustomUrl is string && data.stageBgCustomUrl.size() <= 500))
         && data.voiceGlowEnabled is bool
         && data.floatingReactionsEnabled is bool
         && data.nowPlayingEnabled is bool
@@ -210,8 +213,8 @@ service cloud.firestore {
         && data.roomId is string && data.roomId == roomId && isValidRoomId(data.roomId)
         && data.authorUid is string && data.authorUid == request.auth.uid && data.authorUid.size() <= 128
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
-        && data.eventType is string && data.eventType in ['reaction', 'cash', 'sfx']
-        && data.payload is string && data.payload.size() >= 1 && data.payload.size() <= 40
+        && data.eventType is string && data.eventType in ['reaction', 'cash', 'sfx', 'flying_money']
+        && data.payload is string && data.payload.size() >= 1 && data.payload.size() <= 120
         && data.amount is int && data.amount in [0, 50, 100, 500, 1000]
         && data.isPublic is bool && data.isPublic == true
         && data.createdAt == request.time;
@@ -251,6 +254,7 @@ service cloud.firestore {
               'studioName', 'theme', 'vdoRoomId', 'marqueeEnabled', 'marqueeText',
               'bannerAnimation', 'stageLayout', 'camScale',
               'cameraMovementEnabled', 'cameraMovementPreset',
+              'stageBgPreset', 'stageBgCustomUrl',
               'voiceGlowEnabled', 'floatingReactionsEnabled', 'nowPlayingEnabled',
               'activeMusicTitle', 'activeMusicPlaying',
               'pinnedChatId', 'pinnedChatAuthor', 'pinnedChatRole', 'pinnedChatAvatar', 'pinnedChatText',
@@ -260,11 +264,13 @@ service cloud.firestore {
           )
           ||
           (
+            // Strict Role Enforcement: Co-Hosts / Trusted Members CANNOT start or end the live stream (isLive immutable)
             isTrustedMember(roomId)
             && incoming().primaryOwnerUid == existing().primaryOwnerUid
+            && incoming().isLive == existing().isLive
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'pinnedChatId', 'pinnedChatAuthor', 'pinnedChatRole', 'pinnedChatAvatar', 'pinnedChatText',
-              'stageLayout', 'camScale', 'isLive', 'updatedAt'
+              'stageLayout', 'camScale', 'updatedAt'
             ])
           )
         );
@@ -417,7 +423,7 @@ service cloud.firestore {
           && roomExists(roomId)
           && isValidStageEvent(incoming(), roomId)
           && (
-            incoming().eventType in ['reaction', 'cash']
+            incoming().eventType in ['reaction', 'cash', 'flying_money']
             || (incoming().eventType == 'sfx' && isRoomTeam(roomId))
           );
 

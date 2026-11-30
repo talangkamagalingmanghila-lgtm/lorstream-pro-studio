@@ -19,14 +19,22 @@ import {
   SlidersHorizontal,
   PlusCircle,
   EyeOff,
+  Headphones,
+  VolumeX,
 } from 'lucide-react';
-import type { Participant, StageLayoutMode } from '../types/studio';
+import type { AudioCaptureMode, Participant, StageLayoutMode } from '../types/studio';
 
 interface BackstageDockProps {
   currentParticipant: Participant | null;
   backstageParticipants: Participant[];
   stageCount: number;
   canManageStage: boolean;
+  isHostOrMaster: boolean;
+  otherStageGuestCount: number;
+  allOtherGuestsMuted: boolean;
+  audioInputDevices: MediaDeviceInfo[];
+  selectedMicDeviceId: string;
+  audioMode: AudioCaptureMode;
   vdoEmbedMode: boolean;
   localScreenStream: MediaStream | null;
   demoScreenShareStaged: boolean;
@@ -39,6 +47,9 @@ interface BackstageDockProps {
   onCamScaleChange: (scale: number) => void;
   onToggleCam: () => void;
   onToggleMic: () => void;
+  onSelectMicDevice: (deviceId: string) => void;
+  onAudioModeChange: (mode: AudioCaptureMode) => void;
+  onToggleMuteAllGuests: () => void;
   onStartScreenShare: () => void;
   onAddScreenToStage: () => void;
   onRemoveScreenFromStage: () => void;
@@ -90,6 +101,12 @@ export const BackstageDock: React.FC<BackstageDockProps> = ({
   backstageParticipants,
   stageCount,
   canManageStage,
+  isHostOrMaster,
+  otherStageGuestCount,
+  allOtherGuestsMuted,
+  audioInputDevices,
+  selectedMicDeviceId,
+  audioMode,
   vdoEmbedMode,
   localScreenStream,
   demoScreenShareStaged,
@@ -102,6 +119,9 @@ export const BackstageDock: React.FC<BackstageDockProps> = ({
   onCamScaleChange,
   onToggleCam,
   onToggleMic,
+  onSelectMicDevice,
+  onAudioModeChange,
+  onToggleMuteAllGuests,
   onStartScreenShare,
   onAddScreenToStage,
   onRemoveScreenFromStage,
@@ -157,6 +177,66 @@ export const BackstageDock: React.FC<BackstageDockProps> = ({
                 <span>{currentParticipant.micMuted ? 'Muted' : 'Mic Live'}</span>
               </button>
 
+              {/* Mic Input Device Selector + MONO / STEREO Hot-Swap Toggle (Host & Co-Hosts) */}
+              <div className="flex items-center gap-1.5 px-2 h-8 rounded-lg studio-surface-elevated border">
+                <Mic className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <select
+                  aria-label="Microphone Input Device"
+                  value={selectedMicDeviceId}
+                  onChange={(e) => onSelectMicDevice(e.target.value)}
+                  title="Choose microphone or audio interface (hot-swaps live without disconnecting)"
+                  className="bg-transparent text-[11px] font-medium text-slate-100 max-w-[130px] sm:max-w-[160px] focus:outline-none cursor-pointer truncate"
+                >
+                  {audioInputDevices.length === 0 ? (
+                    <option value="default" className="bg-slate-900 text-slate-100">
+                      Default Microphone
+                    </option>
+                  ) : (
+                    audioInputDevices.map((dev, idx) => (
+                      <option
+                        key={dev.deviceId || `mic_${idx}`}
+                        value={dev.deviceId || 'default'}
+                        className="bg-slate-900 text-slate-100"
+                      >
+                        {dev.label || `Microphone ${idx + 1}`}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+
+              <div
+                role="group"
+                aria-label="Audio Capture Mode"
+                className="flex items-center p-0.5 h-8 rounded-lg studio-surface-elevated border shrink-0"
+              >
+                <button
+                  type="button"
+                  onClick={() => onAudioModeChange('mono')}
+                  title="MONO Voice Mode: channelCount 1, echo cancellation, noise suppression & auto gain enabled"
+                  className={`h-6.5 px-2 rounded-md text-[10px] font-bold tracking-wide transition-colors cursor-pointer ${
+                    audioMode === 'mono'
+                      ? 'bg-sky-600 text-white shadow-sm'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  MONO
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onAudioModeChange('stereo')}
+                  title="STEREO Music/Singing Mode: channelCount 2, raw hi-fi audio with echo/noise suppression OFF"
+                  className={`h-6.5 px-2 rounded-md text-[10px] font-bold tracking-wide flex items-center gap-1 transition-colors cursor-pointer ${
+                    audioMode === 'stereo'
+                      ? 'bg-fuchsia-600 text-white shadow-sm'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Headphones className="w-3 h-3" />
+                  <span>STEREO</span>
+                </button>
+              </div>
+
               {(isSelfOnStage || canManageStage) && (
                 <button
                   type="button"
@@ -193,6 +273,36 @@ export const BackstageDock: React.FC<BackstageDockProps> = ({
             >
               <Video className="w-3.5 h-3.5" />
               <span>Join Backstage</span>
+            </button>
+          )}
+
+          {/* Host 1-Click "Mute All Guests" Quick-Toggle Button */}
+          {isHostOrMaster && (
+            <button
+              type="button"
+              disabled={otherStageGuestCount === 0}
+              onClick={onToggleMuteAllGuests}
+              title={
+                otherStageGuestCount === 0
+                  ? 'No other guests currently on stage'
+                  : allOtherGuestsMuted
+                    ? 'Unmute all on-stage co-hosts & guests'
+                    : 'Mute all other on-stage participants in 1 click (ideal when singing or hosting)'
+              }
+              className={`h-8 px-3 rounded-lg text-xs font-semibold border flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                otherStageGuestCount === 0
+                  ? 'studio-surface-elevated text-slate-500 cursor-not-allowed opacity-60'
+                  : allOtherGuestsMuted
+                    ? 'bg-rose-600 hover:bg-rose-500 border-rose-400 text-white cursor-pointer'
+                    : 'studio-surface-elevated text-amber-200 border-amber-500/40 hover:border-amber-400 hover:bg-amber-950/30 cursor-pointer'
+              }`}
+            >
+              <VolumeX className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {allOtherGuestsMuted && otherStageGuestCount > 0
+                  ? `Unmute Guests (${otherStageGuestCount})`
+                  : `Mute All Guests${otherStageGuestCount > 0 ? ` (${otherStageGuestCount})` : ''}`}
+              </span>
             </button>
           )}
 

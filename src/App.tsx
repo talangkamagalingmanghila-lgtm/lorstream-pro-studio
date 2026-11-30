@@ -29,6 +29,8 @@ import {
   Layers,
   Copy,
   Check,
+  Sparkles,
+  Square,
 } from 'lucide-react';
 import {
   buildRoomShareUrl,
@@ -36,16 +38,19 @@ import {
   createDefaultRoomConfig,
   DEFAULT_ROOM_ID,
   DEFAULT_SAVED_BANNERS,
+  detectFlyingMoneyTrigger,
   FIELD_LIMITS,
+  FLYING_MONEY_CELEBRATION_TEXT,
   MASTER_CREATOR_EMAIL,
   sanitizeRoomId,
+  STAGE_BG_PRESETS,
+  type AudioCaptureMode,
   type BannerAnimation,
   type CameraOffMode,
-  type CashTier,
   type ChatBadge,
   type CustomSfxItem,
   type FloatingReactionItem,
-  type FlyingCashItem,
+  type FlyingMoneyCelebrationItem,
   type LocalMediaAssets,
   type Participant,
   type PrivateChatBadge,
@@ -55,6 +60,7 @@ import {
   type RoomSummary,
   type SavedBanner,
   type SlotCameraOffConfig,
+  type StageBackgroundPreset,
   type StageLayoutMode,
   type StudioConfig,
   type StudioUser,
@@ -68,6 +74,7 @@ import {
   connectYouTubeChannelOAuth,
   createAndBindYouTubeBroadcast,
   db,
+  fetchYouTubeLiveChatMessages,
   handleFirestoreError,
   OperationType,
   signInWithGoogleStudio,
@@ -281,9 +288,13 @@ export default function App() {
   const [controlsDrawerOpen, setControlsDrawerOpen] = useState(false);
   const [drawerInitialTab, setDrawerInitialTab] = useState<'brand' | 'media' | 'team'>('brand');
 
-  // Local Hardware & Staged Screen Share State
+  // Local Hardware, Mic Device / Mono-Stereo Capture & Staged Screen Share State
   const [vdoEmbedMode, setVdoEmbedMode] = useState(false);
   const [localCameraStream, setLocalCameraStream] = useState<MediaStream | null>(null);
+  const localAudioStreamRef = useRef<MediaStream | null>(null);
+  const [audioInputDevices, setAudioInputDevices] = useState<MediaDeviceInfo[]>([]);
+  const [selectedMicDeviceId, setSelectedMicDeviceId] = useState<string>('default');
+  const [audioMode, setAudioMode] = useState<AudioCaptureMode>('mono');
   const [localScreenStream, setLocalScreenStream] = useState<MediaStream | null>(null);
   const [demoScreenShareStaged, setDemoScreenShareStaged] = useState(false);
   const [screenShareOnStage, setScreenShareOnStage] = useState(false);
@@ -293,6 +304,7 @@ export default function App() {
   const [mediaAssets, setMediaAssets] = useState<LocalMediaAssets>({
     stageBgVideoUrl: null,
     stageBgVideoName: null,
+    stageBgIsVideo: undefined,
     watermarkUrl: null,
     watermarkName: null,
     introVideoUrl: null,
@@ -306,10 +318,15 @@ export default function App() {
   const [musicVolume, setMusicVolume] = useState(0.55);
   const bgmAudioRef = useRef<HTMLAudioElement | null>(null);
 
-  // Ephemeral Visual Overlays
+  // Ephemeral Visual Overlays + Deduplication Refs
   const [floatingReactions, setFloatingReactions] = useState<FloatingReactionItem[]>([]);
-  const [flyingCashAlerts, setFlyingCashAlerts] = useState<FlyingCashItem[]>([]);
+  const [flyingMoneyCelebrations, setFlyingMoneyCelebrations] = useState<
+    FlyingMoneyCelebrationItem[]
+  >([]);
   const seenEventIdsRef = useRef<Set<string>>(new Set());
+  const seenCelebrationMsgIdsRef = useRef<Set<string>>(new Set());
+  const seenYouTubeChatIdsRef = useRef<Set<string>>(new Set());
+  const ytNextPageTokenRef = useRef<string | undefined>(undefined);
 
   // YouTube Live State
   const [ytSession, setYtSession] = useState<YouTubeLiveSession>({
@@ -319,6 +336,7 @@ export default function App() {
     isDemo: false,
     broadcastId: '',
     streamId: '',
+    liveChatId: '',
     broadcastTitle: '',
     privacy: 'public',
     watchUrl: '',
@@ -426,9 +444,69 @@ export default function App() {
   }, [activeUser, isDemoMode, demoRole, config.primaryOwnerUid, selfInvitedLive, invites]);
 
   const canEditBrand = effectiveRole === 'master' || effectiveRole === 'owner';
+  const isHostOrMaster = canEditBrand;
   const canManageStage =
     effectiveRole === 'master' || effectiveRole === 'owner' || effectiveRole === 'member';
   const canAccessPrivateChat = canManageStage;
+
+  // Build WebRTC audio constraints for MONO (voice-optimized) vs STEREO (music/instrument raw)
+  const buildAudioConstraints = useCallback(
+    (deviceId: string, mode: AudioCaptureMode): MediaTrackConstraints => {
+      const base: MediaTrackConstraints =
+        mode === 'stereo'
+          ? {
+              channelCount: { ideal: 2 },
+              echoCancellation: false,
+              noiseSuppression: false,
+              autoGainControl: false,
+            }
+          : {
+              channelCount: { ideal: 1 },
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            };
+      if (deviceId && deviceId !== 'default') {
+        base.deviceId = { ideal: deviceId };
+      }
+      return base;
+    },
+    []
+  );
+
+  const refreshAudioDevices = useCallback(async () => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const mics = devices.filter((d) => d.kind === 'audioinput');
+      setAudioInputDevices(mics);
+    } catch {
+      // ignore permission or browser enumeration errors
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshAudioDevices();
+    const md = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
+    if (!md?.addEventListener) return;
+    const onDeviceChange = () => void refreshAudioDevices();
+    md.addEventListener('devicechange', onDeviceChange);
+    return () => {
+      md.removeEventListener('devicechange', onDeviceChange);
+    };
+  }, [refreshAudioDevices]);
+
+  // Immediately sync Firestore / Demo micMuted state onto outgoing local WebRTC audio tracks (Host remote mute)
+  useEffect(() => {
+    if (!currentParticipant) return;
+    const enabled = !currentParticipant.micMuted;
+    localCameraStream?.getAudioTracks().forEach((track) => {
+      track.enabled = enabled;
+    });
+    localAudioStreamRef.current?.getAudioTracks().forEach((track) => {
+      track.enabled = enabled;
+    });
+  }, [currentParticipant, localCameraStream]);
 
   // Helper to persist active Demo Room changes into isolated demoRoomsMap
   const updateDemoRoomBundle = useCallback(
@@ -471,7 +549,7 @@ export default function App() {
     return unsub;
   }, []);
 
-  // Spawn visual effects helper
+  // Spawn visual effects helpers
   const spawnFloatingReaction = useCallback((emoji: string) => {
     const item: FloatingReactionItem = {
       id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -484,18 +562,58 @@ export default function App() {
     }, 2850);
   }, []);
 
-  const spawnFlyingCash = useCallback((authorName: string, amount: CashTier) => {
-    const item: FlyingCashItem = {
-      id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      authorName,
-      amount,
-    };
-    audioEngine.playCashChime(amount);
-    setFlyingCashAlerts((prev) => [...prev.slice(-3), item]);
-    window.setTimeout(() => {
-      setFlyingCashAlerts((prev) => prev.filter((c) => c.id !== item.id));
-    }, 4300);
-  }, []);
+  // Automatic Flying Money Full-Stage Celebration (deduplicated by message ID, 6s auto-dismiss)
+  const triggerFlyingMoneyCelebration = useCallback(
+    (senderName: string, triggerEmoji: string, sourceMessageId: string) => {
+      const dedupKey = sourceMessageId.trim();
+      if (!dedupKey || seenCelebrationMsgIdsRef.current.has(dedupKey)) return;
+      seenCelebrationMsgIdsRef.current.add(dedupKey);
+
+      const item: FlyingMoneyCelebrationItem = {
+        id: `fmc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        sourceMessageId: dedupKey,
+        senderName: (senderName || 'Viewer').slice(0, 80),
+        triggerEmoji: triggerEmoji || '💸',
+        headline: FLYING_MONEY_CELEBRATION_TEXT,
+        createdAtMs: Date.now(),
+      };
+
+      audioEngine.playCelebrationFanfare();
+      setFlyingMoneyCelebrations((prev) => [...prev.slice(-2), item]);
+      window.setTimeout(() => {
+        setFlyingMoneyCelebrations((prev) => prev.filter((c) => c.id !== item.id));
+      }, 6000);
+    },
+    []
+  );
+
+  // Sync detected flying money celebration to Firestore room server with deterministic doc ID (zero loops)
+  const syncFlyingMoneyEventToRoom = useCallback(
+    async (sourceMessageId: string, senderName: string, triggerEmoji: string) => {
+      if (!firebaseUser || isDemoMode || !activeRoomId) return;
+      const sanitizedMsgId = sourceMessageId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 96);
+      if (!sanitizedMsgId) return;
+      const eventDocId = `fm_${sanitizedMsgId}`;
+      if (seenEventIdsRef.current.has(eventDocId)) return;
+      seenEventIdsRef.current.add(eventDocId);
+
+      try {
+        await setDoc(doc(db, 'rooms', activeRoomId, 'stageEvents', eventDocId), {
+          roomId: activeRoomId,
+          authorUid: firebaseUser.uid,
+          authorName: (senderName || 'Viewer').slice(0, 80),
+          eventType: 'flying_money',
+          payload: `${triggerEmoji || '💸'}|${sanitizedMsgId}`.slice(0, 120),
+          amount: 0,
+          isPublic: true,
+          createdAt: serverTimestamp(),
+        });
+      } catch {
+        // Ignore if another connected client already synced the exact deterministic fm_<msgId> doc
+      }
+    },
+    [firebaseUser, isDemoMode, activeRoomId]
+  );
 
   // Master Creator Global Active Rooms Listener (Live Firestore Mode Only — strictly Master-only!)
   useEffect(() => {
@@ -548,9 +666,10 @@ export default function App() {
     setPublicChat([]);
     setPrivateChat([]);
     setFloatingReactions([]);
-    setFlyingCashAlerts([]);
+    setFlyingMoneyCelebrations([]);
     setScreenShareOnStage(false);
     seenEventIdsRef.current.clear();
+    seenCelebrationMsgIdsRef.current.clear();
 
     const defaultCfg = createDefaultRoomConfig(roomId);
     setConfig(defaultCfg);
@@ -628,6 +747,9 @@ export default function App() {
       (err) => handleFirestoreError(err, OperationType.LIST, `rooms/${roomId}/participants`)
     );
 
+    const mountTime = Date.now();
+    seenCelebrationMsgIdsRef.current.clear();
+
     const publicChatQuery = query(
       collection(db, 'rooms', roomId, 'publicChat'),
       where('roomId', '==', roomId)
@@ -654,11 +776,27 @@ export default function App() {
           .sort((a, b) => a.createdAtMs - b.createdAtMs)
           .slice(-80);
         setPublicChat(items);
+
+        // Automatically detect flying money in newly arrived public chat stream messages
+        snap.docChanges().forEach((change) => {
+          if (change.type !== 'added') return;
+          const raw = change.doc.data();
+          const msgMs = tsToMs(raw.createdAt);
+          if (msgMs < mountTime - 4000) return;
+
+          const detectedEmoji = detectFlyingMoneyTrigger(String(raw.text || ''), {
+            cashAmount: Number(raw.cashAmount || 0),
+          });
+          if (!detectedEmoji) return;
+
+          const sender = String(raw.authorName || 'Viewer');
+          triggerFlyingMoneyCelebration(sender, detectedEmoji, change.doc.id);
+          void syncFlyingMoneyEventToRoom(change.doc.id, sender, detectedEmoji);
+        });
       },
       (err) => handleFirestoreError(err, OperationType.LIST, `rooms/${roomId}/publicChat`)
     );
 
-    const mountTime = Date.now();
     const eventsQuery = query(
       collection(db, 'rooms', roomId, 'stageEvents'),
       where('roomId', '==', roomId)
@@ -672,12 +810,25 @@ export default function App() {
           seenEventIdsRef.current.add(change.doc.id);
           const raw = change.doc.data();
           const evMs = tsToMs(raw.createdAt);
-          if (evMs < mountTime - 4000) return;
+          if (evMs < mountTime - 6000) return;
 
           if (raw.eventType === 'reaction') {
             spawnFloatingReaction(raw.payload);
-          } else if (raw.eventType === 'cash' && raw.amount) {
-            spawnFlyingCash(raw.authorName || 'Viewer', raw.amount as CashTier);
+          } else if (raw.eventType === 'flying_money') {
+            const payloadStr = String(raw.payload || '💸');
+            const [emojiPart, sourceMsgPart] = payloadStr.split('|');
+            const sourceKey = (sourceMsgPart || change.doc.id).trim();
+            triggerFlyingMoneyCelebration(
+              String(raw.authorName || 'Viewer'),
+              emojiPart || '💸',
+              sourceKey
+            );
+          } else if (raw.eventType === 'cash') {
+            triggerFlyingMoneyCelebration(
+              String(raw.authorName || 'Viewer'),
+              '💸',
+              change.doc.id
+            );
           }
         });
       },
@@ -703,7 +854,15 @@ export default function App() {
       unsubEvents();
       unsubSelfInvite();
     };
-  }, [firebaseUser, isDemoMode, activeRoomId, showToast, spawnFloatingReaction, spawnFlyingCash]);
+  }, [
+    firebaseUser,
+    isDemoMode,
+    activeRoomId,
+    showToast,
+    spawnFloatingReaction,
+    triggerFlyingMoneyCelebration,
+    syncFlyingMoneyEventToRoom,
+  ]);
 
   // Listener 6: Room Owner/Master Team Invites (Strictly scoped to rooms/${activeRoomId}/teamInvites)
   useEffect(() => {
@@ -840,6 +999,7 @@ export default function App() {
   useEffect(() => {
     return () => {
       localCameraStream?.getTracks().forEach((t) => t.stop());
+      localAudioStreamRef.current?.getTracks().forEach((t) => t.stop());
       localScreenStream?.getTracks().forEach((t) => t.stop());
       audioEngine.stopFallbackGroove();
       activeSfxAudioRef.current?.pause();
@@ -898,7 +1058,8 @@ export default function App() {
       }
 
       setFloatingReactions([]);
-      setFlyingCashAlerts([]);
+      setFlyingMoneyCelebrations([]);
+      seenCelebrationMsgIdsRef.current.clear();
       setActiveBumper(null);
       setScreenShareOnStage(false);
       setActiveRoomId(slug);
@@ -1091,6 +1252,8 @@ export default function App() {
 
   const handleSignOut = async () => {
     localCameraStream?.getTracks().forEach((t) => t.stop());
+    localAudioStreamRef.current?.getTracks().forEach((t) => t.stop());
+    localAudioStreamRef.current = null;
     localScreenStream?.getTracks().forEach((t) => t.stop());
     setLocalCameraStream(null);
     setLocalScreenStream(null);
@@ -1113,6 +1276,7 @@ export default function App() {
       isDemo: false,
       broadcastId: '',
       streamId: '',
+      liveChatId: '',
       broadcastTitle: '',
       privacy: 'public',
       watchUrl: '',
@@ -1120,21 +1284,65 @@ export default function App() {
     });
   };
 
-  // === STUDIO CONFIG MUTATIONS (Scoped to activeRoomId) ===
+  // Co-Host / Invited Guest clean Exit Studio (leaves room & frees slot WITHOUT affecting Host's live stream)
+  const handleExitStudio = async () => {
+    localCameraStream?.getTracks().forEach((t) => t.stop());
+    localAudioStreamRef.current?.getTracks().forEach((t) => t.stop());
+    localAudioStreamRef.current = null;
+    localScreenStream?.getTracks().forEach((t) => t.stop());
+    setLocalCameraStream(null);
+    setLocalScreenStream(null);
+    setDemoScreenShareStaged(false);
+    setScreenShareOnStage(false);
+    setControlsDrawerOpen(false);
+
+    if (activeRoomId && activeUser) {
+      if (isDemoMode) {
+        updateDemoRoomBundle(activeRoomId, (b) => ({
+          ...b,
+          participants: b.participants.filter((p) => p.uid !== activeUser.uid),
+        }));
+      } else if (firebaseUser) {
+        await deleteDoc(doc(db, 'rooms', activeRoomId, 'participants', activeUser.uid)).catch(
+          () => {
+            // ignore if participant doc does not exist
+          }
+        );
+      }
+    }
+
+    setActiveRoomId(null);
+    syncRoomIdToUrl(null);
+    showToast('Exited studio room. The live broadcast continues uninterrupted.');
+  };
+
+  // === STUDIO CONFIG MUTATIONS (Scoped to activeRoomId & Strict Host-Only Stream Guard) ===
   const handleUpdateConfig = async (patch: Partial<StudioConfig>) => {
     if (!activeRoomId) return;
-    setConfig((prev) => ({ ...prev, ...patch }));
+    const sanitizedPatch: Partial<StudioConfig> = { ...patch };
+    if (!isHostOrMaster) {
+      delete sanitizedPatch.isLive;
+      delete sanitizedPatch.youtubeChannelName;
+      delete sanitizedPatch.youtubeBroadcastId;
+      delete sanitizedPatch.youtubeBroadcastTitle;
+      delete sanitizedPatch.youtubePrivacy;
+      delete sanitizedPatch.stageBgPreset;
+      delete sanitizedPatch.stageBgCustomUrl;
+    }
+    if (Object.keys(sanitizedPatch).length === 0) return;
+
+    setConfig((prev) => ({ ...prev, ...sanitizedPatch }));
     if (isDemoMode) {
       updateDemoRoomBundle(activeRoomId, (b) => ({
         ...b,
-        config: { ...b.config, ...patch },
+        config: { ...b.config, ...sanitizedPatch },
       }));
       return;
     }
     if (!firebaseUser) return;
     try {
       await updateDoc(doc(db, 'rooms', activeRoomId), {
-        ...patch,
+        ...sanitizedPatch,
         updatedAt: serverTimestamp(),
       });
     } catch (err) {
@@ -1375,8 +1583,17 @@ export default function App() {
 
     if (nextCamOn) {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: true,
+          audio: buildAudioConstraints(selectedMicDeviceId, audioMode),
+        });
+        stream.getAudioTracks().forEach((track) => {
+          track.enabled = !currentParticipant.micMuted;
+        });
+        localAudioStreamRef.current?.getTracks().forEach((t) => t.stop());
+        localAudioStreamRef.current = null;
         setLocalCameraStream(stream);
+        void refreshAudioDevices();
       } catch {
         showToast('Browser camera unavailable—Camera ON active in Preview Mode.');
       }
@@ -1409,10 +1626,69 @@ export default function App() {
     }
   };
 
+  // Hot-swap active WebRTC microphone audio track without disconnecting camera or room
+  const hotSwapAudioTrack = useCallback(
+    async (nextDeviceId: string, nextMode: AudioCaptureMode, reasonLabel: string) => {
+      setSelectedMicDeviceId(nextDeviceId);
+      setAudioMode(nextMode);
+
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+        showToast(`${reasonLabel} selected.`);
+        return;
+      }
+
+      try {
+        const freshAudioStream = await navigator.mediaDevices.getUserMedia({
+          video: false,
+          audio: buildAudioConstraints(nextDeviceId, nextMode),
+        });
+        const newAudioTrack = freshAudioStream.getAudioTracks()[0];
+        if (newAudioTrack) {
+          newAudioTrack.enabled = !(currentParticipant?.micMuted ?? false);
+        }
+
+        if (localCameraStream) {
+          localCameraStream.getAudioTracks().forEach((t) => t.stop());
+          const videoTracks = localCameraStream.getVideoTracks();
+          const combined = new MediaStream(
+            newAudioTrack ? [...videoTracks, newAudioTrack] : [...videoTracks]
+          );
+          setLocalCameraStream(combined);
+        } else {
+          localAudioStreamRef.current?.getTracks().forEach((t) => t.stop());
+          localAudioStreamRef.current = freshAudioStream;
+        }
+
+        void refreshAudioDevices();
+        showToast(`${reasonLabel} active (audio track hot-swapped).`);
+      } catch {
+        showToast(`${reasonLabel} set (applied when microphone access is granted).`);
+      }
+    },
+    [buildAudioConstraints, currentParticipant?.micMuted, localCameraStream, refreshAudioDevices, showToast]
+  );
+
+  const handleSelectMicDevice = (deviceId: string) => {
+    const matched = audioInputDevices.find((d) => d.deviceId === deviceId);
+    const label = matched?.label || (deviceId === 'default' ? 'Default Microphone' : 'Microphone');
+    void hotSwapAudioTrack(deviceId, audioMode, label);
+  };
+
+  const handleAudioModeChange = (mode: AudioCaptureMode) => {
+    const label =
+      mode === 'stereo'
+        ? 'STEREO Music Mode (2ch · Raw Audio)'
+        : 'MONO Voice Mode (1ch · Echo/Noise Clean)';
+    void hotSwapAudioTrack(selectedMicDeviceId, mode, label);
+  };
+
   const handleToggleMic = async () => {
     if (!activeUser || !currentParticipant || !activeRoomId) return;
     const nextMuted = !currentParticipant.micMuted;
     localCameraStream?.getAudioTracks().forEach((track) => {
+      track.enabled = !nextMuted;
+    });
+    localAudioStreamRef.current?.getAudioTracks().forEach((track) => {
       track.enabled = !nextMuted;
     });
 
@@ -1595,8 +1871,23 @@ export default function App() {
   };
 
   const handleMuteParticipant = async (target: Participant) => {
-    if (!canManageStage || !activeRoomId) return;
+    if (!activeUser || !activeRoomId) return;
+    const isSelf = target.uid === activeUser.uid;
+    if (!isSelf && !isHostOrMaster) {
+      showToast('Only the Studio Host can remotely mute other participants.', 'err');
+      return;
+    }
     const nextMuted = !target.micMuted;
+
+    if (isSelf) {
+      localCameraStream?.getAudioTracks().forEach((track) => {
+        track.enabled = !nextMuted;
+      });
+      localAudioStreamRef.current?.getAudioTracks().forEach((track) => {
+        track.enabled = !nextMuted;
+      });
+    }
+
     if (isDemoMode) {
       updateDemoRoomBundle(activeRoomId, (b) => ({
         ...b,
@@ -1604,6 +1895,9 @@ export default function App() {
           p.uid === target.uid ? { ...p, micMuted: nextMuted } : p
         ),
       }));
+      if (!isSelf) {
+        showToast(`${nextMuted ? 'Muted' : 'Unmuted'} ${target.displayName}.`);
+      }
       return;
     }
     try {
@@ -1611,12 +1905,62 @@ export default function App() {
         micMuted: nextMuted,
         updatedAt: serverTimestamp(),
       });
+      if (!isSelf) {
+        showToast(`${nextMuted ? 'Muted' : 'Unmuted'} ${target.displayName} (synced live).`);
+      }
     } catch (err) {
       handleFirestoreError(
         err,
         OperationType.UPDATE,
         `rooms/${activeRoomId}/participants/${target.uid}`
       );
+    }
+  };
+
+  const otherStageGuests = useMemo(
+    () => stageParticipants.filter((p) => p.uid !== activeUser?.uid),
+    [stageParticipants, activeUser?.uid]
+  );
+
+  const allOtherGuestsMuted =
+    otherStageGuests.length > 0 && otherStageGuests.every((p) => p.micMuted);
+
+  const handleToggleMuteAllGuests = async () => {
+    if (!isHostOrMaster || !activeRoomId || otherStageGuests.length === 0) return;
+    const nextMuted = !allOtherGuestsMuted;
+
+    if (isDemoMode) {
+      const targetIds = new Set(otherStageGuests.map((g) => g.uid));
+      updateDemoRoomBundle(activeRoomId, (b) => ({
+        ...b,
+        participants: b.participants.map((p) =>
+          targetIds.has(p.uid) ? { ...p, micMuted: nextMuted } : p
+        ),
+      }));
+      showToast(
+        nextMuted
+          ? `Muted all ${otherStageGuests.length} guests on stage.`
+          : `Unmuted all ${otherStageGuests.length} guests on stage.`
+      );
+      return;
+    }
+
+    try {
+      await Promise.all(
+        otherStageGuests.map((guest) =>
+          updateDoc(doc(db, 'rooms', activeRoomId, 'participants', guest.uid), {
+            micMuted: nextMuted,
+            updatedAt: serverTimestamp(),
+          })
+        )
+      );
+      showToast(
+        nextMuted
+          ? `Muted all ${otherStageGuests.length} guests on stage.`
+          : `Unmuted all ${otherStageGuests.length} guests on stage.`
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `rooms/${activeRoomId}/participants`);
     }
   };
 
@@ -1699,13 +2043,19 @@ export default function App() {
     file: File
   ) => {
     const url = URL.createObjectURL(file);
+    const isVideo = file.type.startsWith('video/');
     setMediaAssets((prev) => {
-      if (kind === 'stageBg') return { ...prev, stageBgVideoUrl: url, stageBgVideoName: file.name };
+      if (kind === 'stageBg')
+        return { ...prev, stageBgVideoUrl: url, stageBgVideoName: file.name, stageBgIsVideo: isVideo };
       if (kind === 'watermark') return { ...prev, watermarkUrl: url, watermarkName: file.name };
       if (kind === 'intro') return { ...prev, introVideoUrl: url, introVideoName: file.name };
       if (kind === 'outro') return { ...prev, outroVideoUrl: url, outroVideoName: file.name };
       return { ...prev, musicUrl: url, musicFileName: file.name };
     });
+
+    if (kind === 'stageBg' && isHostOrMaster) {
+      void handleUpdateConfig({ stageBgPreset: 'custom' });
+    }
 
     if (kind === 'music') {
       const cleanTrack = file.name.replace(/\.[^.]+$/, '').slice(0, FIELD_LIMITS.activeMusicTitle);
@@ -1722,7 +2072,8 @@ export default function App() {
 
   const handleClearMedia = (kind: 'stageBg' | 'watermark' | 'intro' | 'outro' | 'music') => {
     setMediaAssets((prev) => {
-      if (kind === 'stageBg') return { ...prev, stageBgVideoUrl: null, stageBgVideoName: null };
+      if (kind === 'stageBg')
+        return { ...prev, stageBgVideoUrl: null, stageBgVideoName: null, stageBgIsVideo: undefined };
       if (kind === 'watermark') return { ...prev, watermarkUrl: null, watermarkName: null };
       if (kind === 'intro') return { ...prev, introVideoUrl: null, introVideoName: null };
       if (kind === 'outro') return { ...prev, outroVideoUrl: null, outroVideoName: null };
@@ -1838,7 +2189,7 @@ export default function App() {
   };
 
   // === CHAT, PINNING, REACTIONS & CASH ALERTS (Scoped to activeRoomId) ===
-  const handleSendPublicChat = async (text: string, cashAmount: 0 | CashTier = 0) => {
+  const handleSendPublicChat = async (text: string) => {
     if (!activeUser || !activeRoomId) return;
     const badge: ChatBadge =
       effectiveRole === 'master' || effectiveRole === 'owner'
@@ -1846,6 +2197,8 @@ export default function App() {
         : effectiveRole === 'member'
           ? 'Stage'
           : 'Viewer';
+
+    const detectedEmoji = detectFlyingMoneyTrigger(text);
 
     if (isDemoMode) {
       const msg: PublicChatMessage = {
@@ -1856,7 +2209,7 @@ export default function App() {
         authorAvatar: liveChatAvatar,
         authorBadge: badge,
         text,
-        cashAmount,
+        cashAmount: 0,
         isPublic: true,
         createdAtMs: Date.now(),
       };
@@ -1864,21 +2217,28 @@ export default function App() {
         ...b,
         publicChat: [...b.publicChat.slice(-79), msg],
       }));
+      if (detectedEmoji) {
+        triggerFlyingMoneyCelebration(liveChatDisplayName, detectedEmoji, msg.id);
+      }
       return;
     }
 
     try {
-      await addDoc(collection(db, 'rooms', activeRoomId, 'publicChat'), {
+      const docRef = await addDoc(collection(db, 'rooms', activeRoomId, 'publicChat'), {
         roomId: activeRoomId,
         authorUid: activeUser.uid,
         authorName: liveChatDisplayName.slice(0, 80),
         authorAvatar: liveChatAvatar.startsWith('blob:') ? '' : liveChatAvatar.slice(0, 400),
         authorBadge: badge,
         text: text.slice(0, FIELD_LIMITS.chatText),
-        cashAmount,
+        cashAmount: 0,
         isPublic: true,
         createdAt: serverTimestamp(),
       });
+      if (detectedEmoji) {
+        triggerFlyingMoneyCelebration(liveChatDisplayName, detectedEmoji, docRef.id);
+        void syncFlyingMoneyEventToRoom(docRef.id, liveChatDisplayName, detectedEmoji);
+      }
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `rooms/${activeRoomId}/publicChat`);
     }
@@ -1966,11 +2326,7 @@ export default function App() {
     });
   };
 
-  const dispatchStageEvent = async (
-    eventType: 'reaction' | 'cash',
-    payload: string,
-    amount: 0 | CashTier = 0
-  ) => {
+  const dispatchStageEvent = async (eventType: 'reaction', payload: string) => {
     if (!activeUser || isDemoMode || !activeRoomId) return;
     try {
       await addDoc(collection(db, 'rooms', activeRoomId, 'stageEvents'), {
@@ -1978,8 +2334,8 @@ export default function App() {
         authorUid: activeUser.uid,
         authorName: liveChatDisplayName.slice(0, 80),
         eventType,
-        payload: payload.slice(0, 40),
-        amount,
+        payload: payload.slice(0, 120),
+        amount: 0,
         isPublic: true,
         createdAt: serverTimestamp(),
       });
@@ -1994,19 +2350,105 @@ export default function App() {
       return;
     }
     spawnFloatingReaction(emoji);
-    void dispatchStageEvent('reaction', emoji, 0);
+    void dispatchStageEvent('reaction', emoji);
   };
 
-  const handleTriggerCashAlert = (amount: CashTier) => {
-    if (!activeUser) return;
-    spawnFlyingCash(liveChatDisplayName, amount);
-    void handleSendPublicChat(`Sent a ₱${amount.toLocaleString()} Cash Alert!`, amount);
-    void dispatchStageEvent('cash', `₱${amount.toLocaleString()}`, amount);
+  // Automatic YouTube Live Chat Poller -> Detects flying money emojis & Super Chat/Stickers & syncs to Firestore
+  useEffect(() => {
+    if (
+      !ytSession.connected ||
+      !ytSession.liveChatId ||
+      ytSession.isDemo ||
+      !activeRoomId ||
+      !activeUser
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    let timerId: number | null = null;
+    const liveChatId = ytSession.liveChatId;
+
+    const poll = async () => {
+      if (cancelled) return;
+      try {
+        const res = await fetchYouTubeLiveChatMessages(liveChatId, ytNextPageTokenRef.current);
+        if (cancelled) return;
+        ytNextPageTokenRef.current = res.nextPageToken;
+
+        for (const ytMsg of res.items) {
+          if (seenYouTubeChatIdsRef.current.has(ytMsg.id)) continue;
+          seenYouTubeChatIdsRef.current.add(ytMsg.id);
+
+          const sanitizedYtId = ytMsg.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 96);
+          const ytDedupId = sanitizedYtId ? `yt_${sanitizedYtId}` : `yt_${Date.now()}`;
+          const detectedEmoji = detectFlyingMoneyTrigger(ytMsg.text, {
+            isSuperChat: ytMsg.isSuperChat,
+            isSuperSticker: ytMsg.isSuperSticker,
+          });
+
+          if (!isDemoMode && firebaseUser) {
+            try {
+              await setDoc(doc(db, 'rooms', activeRoomId, 'publicChat', ytDedupId), {
+                roomId: activeRoomId,
+                authorUid: firebaseUser.uid,
+                authorName: ytMsg.authorName.slice(0, 80),
+                authorAvatar: ytMsg.authorAvatar.slice(0, 400),
+                authorBadge: 'Viewer',
+                text: ytMsg.text.slice(0, FIELD_LIMITS.chatText),
+                cashAmount: 0,
+                isPublic: true,
+                createdAt: serverTimestamp(),
+              });
+            } catch {
+              // Ignore if already mirrored by another host in the room
+            }
+          }
+
+          if (detectedEmoji) {
+            triggerFlyingMoneyCelebration(ytMsg.authorName, detectedEmoji, ytDedupId);
+            void syncFlyingMoneyEventToRoom(ytDedupId, ytMsg.authorName, detectedEmoji);
+          }
+        }
+
+        timerId = window.setTimeout(() => void poll(), res.pollingIntervalMillis);
+      } catch {
+        timerId = window.setTimeout(() => void poll(), 10000);
+      }
+    };
+
+    timerId = window.setTimeout(() => void poll(), 3000);
+    return () => {
+      cancelled = true;
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, [
+    ytSession.connected,
+    ytSession.liveChatId,
+    ytSession.isDemo,
+    activeRoomId,
+    activeUser,
+    isDemoMode,
+    firebaseUser,
+    triggerFlyingMoneyCelebration,
+    syncFlyingMoneyEventToRoom,
+  ]);
+
+  // === HOST-ONLY BROADCAST & YOUTUBE DATA API v3 HANDLERS ===
+  const handleGoLive = () => {
+    if (!isHostOrMaster || !activeRoomId) {
+      showToast('Only the Studio Host can start the live broadcast.', 'err');
+      return;
+    }
+    void handleUpdateConfig({ isLive: true });
+    showToast('Studio is now LIVE ON AIR!');
   };
 
-  // === YOUTUBE DATA API v3 HANDLERS ===
   const handleConnectYouTube = async () => {
-    if (!activeUser) return;
+    if (!activeUser || !isHostOrMaster) {
+      showToast('Only the Studio Host can connect YouTube Live.', 'err');
+      return;
+    }
     setYtConnecting(true);
     try {
       const res = await connectYouTubeChannelOAuth(isDemoMode, liveChatDisplayName);
@@ -2017,9 +2459,7 @@ export default function App() {
         channelId: res.channelId,
         isDemo: res.isDemo,
       }));
-      if (canEditBrand) {
-        void handleUpdateConfig({ youtubeChannelName: res.channelName });
-      }
+      void handleUpdateConfig({ youtubeChannelName: res.channelName });
       showToast(`Connected YouTube Channel: ${res.channelName}`);
       setYtModalOpen(true);
     } catch (err) {
@@ -2043,6 +2483,10 @@ export default function App() {
     description: string;
     privacy: YouTubePrivacy;
   }) => {
+    if (!isHostOrMaster) {
+      showToast('Only the Studio Host can start a YouTube Live broadcast.', 'err');
+      return;
+    }
     const bound = await createAndBindYouTubeBroadcast({
       ...params,
       channelName: ytSession.channelName || `${liveChatDisplayName} Live`,
@@ -2050,19 +2494,21 @@ export default function App() {
       isDemo: ytSession.isDemo || isDemoMode,
     });
     setYtSession(bound);
-    if (canEditBrand || canManageStage) {
-      void handleUpdateConfig({
-        isLive: true,
-        youtubeChannelName: bound.channelName,
-        youtubeBroadcastId: bound.broadcastId,
-        youtubeBroadcastTitle: bound.broadcastTitle,
-        youtubePrivacy: bound.privacy,
-      });
-    }
+    void handleUpdateConfig({
+      isLive: true,
+      youtubeChannelName: bound.channelName,
+      youtubeBroadcastId: bound.broadcastId,
+      youtubeBroadcastTitle: bound.broadcastTitle,
+      youtubePrivacy: bound.privacy,
+    });
     showToast(`Live Broadcast bound on ${bound.channelName}!`);
   };
 
   const handleEndBroadcast = () => {
+    if (!isHostOrMaster) {
+      showToast('Only the Studio Host can end the live broadcast.', 'err');
+      return;
+    }
     setYtSession((prev) => ({
       ...prev,
       broadcastId: '',
@@ -2235,45 +2681,111 @@ export default function App() {
           )}
         </div>
 
-        {/* Zone 3: 1-Click Direct YouTube Channel Connection & Exit */}
+        {/* Zone 3: Host-Only Stage BG + Go Live / End Stream + YouTube vs Co-Host/Guest Exit Studio Only */}
         <div className="flex items-center gap-1.5 shrink-0">
-          {canManageStage &&
-            (ytSession.connected ? (
-              <button
-                type="button"
-                onClick={() => setYtModalOpen(true)}
-                className="h-8 px-3 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          {isHostOrMaster ? (
+            <>
+              {/* Quick 1-Click Stage Background Theme Switcher (Host/Master only, synced via Firestore) */}
+              <div
+                className="hidden md:flex items-center gap-1 h-8 px-2 rounded-lg studio-surface-elevated border text-xs shrink-0"
+                title="Switch Animated 3D Stage Background (Synced Live)"
               >
-                <Tv className="w-3.5 h-3.5 shrink-0" />
-                <span className="max-w-[130px] truncate">
-                  {config.isLive ? 'Live on YouTube' : ytSession.channelName}
-                </span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={ytConnecting}
-                onClick={() => void handleConnectYouTube()}
-                className="h-8 px-3 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
-              >
-                {ytConnecting ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Tv className="w-3.5 h-3.5" />
-                )}
-                <span>Connect YouTube</span>
-              </button>
-            ))}
+                <Sparkles className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                <select
+                  aria-label="Stage Background Theme"
+                  value={config.stageBgPreset || 'neon-mic-3d'}
+                  onChange={(e) => {
+                    const nextPreset = e.target.value as StageBackgroundPreset;
+                    void handleUpdateConfig({ stageBgPreset: nextPreset });
+                    if (nextPreset === 'custom' && !mediaAssets.stageBgVideoUrl && !config.stageBgCustomUrl) {
+                      openControlsTo('brand');
+                    }
+                  }}
+                  className="bg-transparent text-[11px] font-medium text-slate-200 focus:outline-none cursor-pointer max-w-[130px]"
+                >
+                  {(Object.keys(STAGE_BG_PRESETS) as StageBackgroundPreset[]).map((presetId) => (
+                    <option
+                      key={presetId}
+                      value={presetId}
+                      className="bg-[#0B0E14] text-slate-100"
+                    >
+                      {STAGE_BG_PRESETS[presetId].shortLabel}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-          <button
-            type="button"
-            onClick={() => void handleSignOut()}
-            title="Exit Studio"
-            className="h-8 px-2.5 rounded-lg studio-surface-elevated border text-slate-300 hover:text-white text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Exit</span>
-          </button>
+              {/* Host-Only Go Live / End Stream Primary Broadcast Switch */}
+              {config.isLive ? (
+                <button
+                  type="button"
+                  onClick={handleEndBroadcast}
+                  className="h-8 px-3 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer shadow-sm shadow-rose-600/30"
+                >
+                  <Square className="w-3 h-3 fill-current shrink-0" />
+                  <span>End Stream</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleGoLive}
+                  className="h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer shadow-sm shadow-emerald-600/30"
+                >
+                  <Radio className="w-3.5 h-3.5 shrink-0" />
+                  <span>Go Live</span>
+                </button>
+              )}
+
+              {/* Host-Only YouTube Channel Connection */}
+              {ytSession.connected ? (
+                <button
+                  type="button"
+                  onClick={() => setYtModalOpen(true)}
+                  className="h-8 px-2.5 rounded-lg studio-surface-elevated border border-rose-500/40 hover:border-rose-400 text-rose-300 hover:text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Tv className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden xl:inline max-w-[115px] truncate">
+                    {config.isLive ? 'YouTube Live' : ytSession.channelName}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={ytConnecting}
+                  onClick={() => void handleConnectYouTube()}
+                  className="h-8 px-2.5 rounded-lg studio-surface-elevated border border-rose-500/40 hover:border-rose-400 text-rose-300 hover:text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                >
+                  {ytConnecting ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Tv className="w-3.5 h-3.5" />
+                  )}
+                  <span className="hidden sm:inline">YouTube</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                title="Sign Out"
+                className="h-8 px-2.5 rounded-lg studio-surface-elevated border text-slate-300 hover:text-white text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Exit</span>
+              </button>
+            </>
+          ) : (
+            /* Co-Hosts & Invited Guests: Strict Exit Studio ONLY (Cannot Go Live or End Stream) */
+            <button
+              type="button"
+              onClick={() => void handleExitStudio()}
+              title="Leave this studio room without affecting the live broadcast"
+              className="h-8 px-3 rounded-lg studio-surface-elevated border border-slate-600/80 hover:border-rose-400/70 text-slate-200 hover:text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5 text-rose-400" />
+              <span>Exit Studio</span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -2345,6 +2857,8 @@ export default function App() {
             currentUid={activeUser.uid}
             stageParticipants={stageParticipants}
             canManageStage={canManageStage}
+            isHostOrMaster={isHostOrMaster}
+            audioMode={audioMode}
             vdoEmbedMode={vdoEmbedMode}
             localCameraStream={localCameraStream}
             localScreenStream={localScreenStream}
@@ -2361,7 +2875,7 @@ export default function App() {
             activeBumper={activeBumper}
             onStopBumper={() => setActiveBumper(null)}
             floatingReactions={floatingReactions}
-            flyingCashAlerts={flyingCashAlerts}
+            flyingMoneyCelebrations={flyingMoneyCelebrations}
             onMuteParticipant={(p) => void handleMuteParticipant(p)}
             onLowerParticipant={(p) => void handleLowerParticipant(p)}
             onUnpinChat={handleUnpinChat}
@@ -2373,6 +2887,12 @@ export default function App() {
             backstageParticipants={backstageParticipants}
             stageCount={stageParticipants.length}
             canManageStage={canManageStage}
+            isHostOrMaster={isHostOrMaster}
+            otherStageGuestCount={otherStageGuests.length}
+            allOtherGuestsMuted={allOtherGuestsMuted}
+            audioInputDevices={audioInputDevices}
+            selectedMicDeviceId={selectedMicDeviceId}
+            audioMode={audioMode}
             vdoEmbedMode={vdoEmbedMode}
             localScreenStream={localScreenStream}
             demoScreenShareStaged={demoScreenShareStaged}
@@ -2387,6 +2907,9 @@ export default function App() {
             onCamScaleChange={(scale) => void handleUpdateConfig({ camScale: scale })}
             onToggleCam={() => void handleToggleCam()}
             onToggleMic={() => void handleToggleMic()}
+            onSelectMicDevice={handleSelectMicDevice}
+            onAudioModeChange={handleAudioModeChange}
+            onToggleMuteAllGuests={() => void handleToggleMuteAllGuests()}
             onStartScreenShare={() => void handleStartScreenShare()}
             onAddScreenToStage={handleAddScreenToStage}
             onRemoveScreenFromStage={handleRemoveScreenFromStage}
@@ -2399,7 +2922,7 @@ export default function App() {
           />
         </main>
 
-        {/* Sleek 300px Right Interactive Live Chat & Alerts Sidebar */}
+        {/* Sleek 300px Right Interactive Live Chat & Reactions Sidebar */}
         <div className="w-full lg:w-[300px] lg:shrink-0 h-[440px] lg:h-full">
           <ChatPanel
             canAccessPrivateChat={canAccessPrivateChat}
@@ -2407,18 +2930,17 @@ export default function App() {
             pinnedChatId={config.pinnedChatId}
             publicMessages={publicChat}
             privateMessages={privateChat}
-            onSendPublic={(text) => handleSendPublicChat(text, 0)}
+            onSendPublic={(text) => handleSendPublicChat(text)}
             onSendPrivate={handleSendPrivateChat}
             onPinMessage={handlePinMessage}
             onTriggerReaction={handleTriggerReaction}
-            onTriggerCashAlert={handleTriggerCashAlert}
           />
         </div>
       </div>
 
-      {/* YouTube Data API v3 Go Live Setup Modal */}
+      {/* Host-Only YouTube Data API v3 Go Live Setup Modal */}
       <YouTubeLiveModal
-        open={ytModalOpen}
+        open={isHostOrMaster && ytModalOpen}
         studioName={config.studioName}
         session={ytSession}
         onClose={() => setYtModalOpen(false)}

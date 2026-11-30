@@ -1,9 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Send, Pin, Lock, Shield, Radio } from 'lucide-react';
+import { Send, Pin, Lock, Shield, Radio, Sparkles } from 'lucide-react';
 import {
-  CASH_ALERT_META,
+  detectFlyingMoneyTrigger,
   FIELD_LIMITS,
-  type CashTier,
   type PrivateChatMessage,
   type PublicChatMessage,
   type ReactionEmoji,
@@ -19,11 +18,9 @@ interface ChatPanelProps {
   onSendPrivate: (text: string) => Promise<void>;
   onPinMessage: (msg: PublicChatMessage) => void;
   onTriggerReaction: (emoji: ReactionEmoji) => void;
-  onTriggerCashAlert: (amount: CashTier) => void;
 }
 
-const REACTIONS: ReactionEmoji[] = ['❤️', '🔥', '👏', '🎵'];
-const CASH_TIERS: CashTier[] = [50, 100, 500, 1000];
+const REACTIONS: ReactionEmoji[] = ['❤️', '👍', '⭐', '🎵'];
 
 export const ChatPanel: React.FC<ChatPanelProps> = ({
   canAccessPrivateChat,
@@ -35,7 +32,6 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   onSendPrivate,
   onPinMessage,
   onTriggerReaction,
-  onTriggerCashAlert,
 }) => {
   const [activeTab, setActiveTab] = useState<'public' | 'private'>('public');
   const [draft, setDraft] = useState('');
@@ -124,8 +120,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       <div className="px-3 py-1.5 border-b border-[var(--studio-border)] text-[11px] text-slate-400 shrink-0">
         {activeTab === 'public'
           ? canPinChat
-            ? 'Click any message to pin it LIVE ON SCREEN.'
-            : 'Send live messages, reactions, or ₱50–₱1,000 alerts.'
+            ? 'Click any message to pin LIVE · 💸💵💰🤑 auto-triggers celebration.'
+            : 'Send live messages, reactions, or flying money emojis (💸💵💰🤑).'
           : 'Private backstage chat for host & co-hosts.'}
       </div>
 
@@ -142,8 +138,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           ) : (
             publicMessages.map((msg) => {
               const isPinned = pinnedChatId === msg.id;
-              const isCash = msg.cashAmount > 0;
-              const cashMeta = isCash ? CASH_ALERT_META[msg.cashAmount as CashTier] : null;
+              const flyingMoneyEmoji = detectFlyingMoneyTrigger(msg.text, {
+                cashAmount: msg.cashAmount,
+              });
+              const isFlyingMoney = Boolean(flyingMoneyEmoji);
 
               return (
                 <div
@@ -162,8 +160,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   } ${
                     isPinned
                       ? 'animate-pinned-card bg-gradient-to-br from-rose-950/75 via-slate-900/85 to-sky-950/60 border-[var(--studio-accent)] backdrop-blur-md'
-                      : isCash && cashMeta
-                        ? `${cashMeta.bg} ${cashMeta.border} text-white shadow-lg`
+                      : isFlyingMoney
+                        ? 'bg-gradient-to-br from-emerald-900/65 via-amber-900/45 to-emerald-950/75 border-amber-400/70 text-white shadow-[0_0_18px_rgba(250,204,21,0.22)]'
                         : 'bg-white/[0.04] backdrop-blur-md border-white/10 hover:border-[var(--studio-ring)]/70 hover:bg-white/[0.07] hover:shadow-[0_0_16px_rgba(56,189,248,0.18)]'
                   }`}
                 >
@@ -180,29 +178,30 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
                   <div className="flex items-center justify-between gap-2 mb-1">
                     <div className="flex items-center gap-1.5 min-w-0 text-xs">
-                      <span
-                        className={`font-semibold truncate ${
-                          isCash ? 'text-white' : 'text-slate-100'
-                        }`}
-                      >
+                      <span className="font-semibold truncate text-slate-100">
                         {msg.authorName}
                       </span>
                       <span aria-hidden="true" className="opacity-45">
                         ·
                       </span>
-                      <span
-                        className={`text-[10px] font-semibold shrink-0 ${
-                          isCash
-                            ? 'text-white/95 font-mono-tabular'
-                            : msg.authorBadge === 'Host'
+                      {isFlyingMoney ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-300 shrink-0">
+                          <Sparkles className="w-3 h-3" />
+                          <span>PAKULAY {flyingMoneyEmoji}</span>
+                        </span>
+                      ) : (
+                        <span
+                          className={`text-[10px] font-semibold shrink-0 ${
+                            msg.authorBadge === 'Host'
                               ? 'text-rose-400'
                               : msg.authorBadge === 'Stage'
                                 ? 'text-sky-400'
                                 : 'text-slate-400'
-                        }`}
-                      >
-                        {isCash && cashMeta ? cashMeta.label : msg.authorBadge}
-                      </span>
+                          }`}
+                        >
+                          {msg.authorBadge}
+                        </span>
+                      )}
                     </div>
 
                     {canPinChat && (
@@ -217,7 +216,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   </div>
                   <p
                     className={`text-xs leading-relaxed break-words ${
-                      isCash ? 'text-white font-medium' : 'text-slate-200'
+                      isFlyingMoney ? 'text-amber-50 font-medium' : 'text-slate-200'
                     }`}
                   >
                     {msg.text}
@@ -249,9 +248,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         )}
       </div>
 
-      {/* Viewer Reactions + Flying Cash Alerts + Composer */}
+      {/* Viewer Floating Reactions + Live Message Input */}
       <div className="p-2.5 border-t border-[var(--studio-border)] space-y-2 shrink-0">
-        {/* Live Floating Reactions with Tactile Bounce + Ripple */}
+        {/* Live Floating Reactions (❤️, 👍, ⭐, 🎵) with Tactile Bounce + Ripple */}
         <div className="grid grid-cols-4 gap-1.5">
           {REACTIONS.map((emoji) => {
             const key = `react_${emoji}`;
@@ -276,36 +275,6 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   />
                 )}
                 <span className="relative z-10">{emoji}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Flying Cash Alerts (₱50, ₱100, ₱500, ₱1,000) with Tactile Bounce + Ripple */}
-        <div className="grid grid-cols-4 gap-1.5">
-          {CASH_TIERS.map((tier) => {
-            const meta = CASH_ALERT_META[tier];
-            const key = `cash_${tier}`;
-            const ripId = rippleCounter[key] || 0;
-            return (
-              <button
-                key={tier}
-                type="button"
-                onClick={() => {
-                  triggerTactile(key);
-                  onTriggerCashAlert(tier);
-                }}
-                className={`relative overflow-hidden h-8 rounded-lg ${meta.bg} hover:brightness-110 transition-all text-white font-mono-tabular text-[11px] font-bold cursor-pointer ${
-                  bouncingKey === key ? 'animate-tactile-pop' : ''
-                }`}
-              >
-                {ripId > 0 && (
-                  <span
-                    key={ripId}
-                    className="animate-ripple-burst absolute inset-0 rounded-full bg-white/35"
-                  />
-                )}
-                <span className="relative z-10">{meta.label}</span>
               </button>
             );
           })}

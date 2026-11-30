@@ -76,6 +76,16 @@
           "enum": ["slow-breathe", "gentle-float", "cinematic-pan", "heartbeat-groove"],
           "description": "Active cinematic camera motion preset applied to live camera slots"
         },
+        "stageBgPreset": {
+          "type": "string",
+          "enum": ["neon-mic-3d", "gold-podcast-3d", "cyber-equalizer-3d", "classic-dark", "custom"],
+          "description": "Active animated 3D microphone or studio stage background theme synced in real time"
+        },
+        "stageBgCustomUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional custom background image, GIF, or looping MP4/WebM URL synced across the room"
+        },
         "voiceGlowEnabled": {
           "type": "boolean",
           "description": "1-click toggle for Web Audio voice glow border illumination"
@@ -416,12 +426,12 @@
         },
         "eventType": {
           "type": "string",
-          "enum": ["reaction", "cash", "sfx"]
+          "enum": ["reaction", "cash", "sfx", "flying_money"]
         },
         "payload": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 40
+          "maxLength": 120
         },
         "amount": {
           "type": "integer",

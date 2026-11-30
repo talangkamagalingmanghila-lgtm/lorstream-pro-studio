@@ -46,6 +46,63 @@ class StudioAudioEngine {
     });
   }
 
+  // Celebratory fanfare + coin shimmer SFX for Flying Money / Super Chat celebrations
+  public playCelebrationFanfare(): void {
+    try {
+      const ctx = this.getContext();
+      const now = ctx.currentTime;
+
+      // Ascending festive major-9th brassy chime arpeggio
+      const fanfareNotes = [
+        { freq: 523.25, delay: 0.0, dur: 0.34, gain: 0.14, type: 'triangle' as OscillatorType },
+        { freq: 659.25, delay: 0.07, dur: 0.34, gain: 0.14, type: 'triangle' as OscillatorType },
+        { freq: 783.99, delay: 0.14, dur: 0.36, gain: 0.15, type: 'triangle' as OscillatorType },
+        { freq: 1046.5, delay: 0.22, dur: 0.52, gain: 0.16, type: 'triangle' as OscillatorType },
+        { freq: 1174.66, delay: 0.32, dur: 0.45, gain: 0.13, type: 'sine' as OscillatorType },
+        { freq: 1318.51, delay: 0.41, dur: 0.58, gain: 0.15, type: 'triangle' as OscillatorType },
+        { freq: 1567.98, delay: 0.51, dur: 0.72, gain: 0.14, type: 'sine' as OscillatorType },
+      ];
+
+      fanfareNotes.forEach((n) => {
+        const t = now + n.delay;
+        const osc = ctx.createOscillator();
+        osc.type = n.type;
+        osc.frequency.setValueAtTime(n.freq, t);
+
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(n.gain, t + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + n.dur);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + n.dur + 0.03);
+      });
+
+      // High festive coin-sparkle shimmer pings
+      const sparkles = [2093.0, 2637.02, 3135.96, 2637.02];
+      sparkles.forEach((freq, idx) => {
+        const t = now + 0.58 + idx * 0.075;
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t);
+
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(0.08, t + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.26);
+      });
+    } catch {
+      // Ignore Web Audio autoplay restrictions before user gesture
+    }
+  }
+
   // Fallback studio ambient groove when Play Music is clicked before loading an MP3
   public startFallbackGroove(volume: number): void {
     this.stopFallbackGroove();

@@ -7,12 +7,40 @@ export type UserRole = 'master' | 'owner' | 'member' | 'viewer';
 export type ChatBadge = 'Host' | 'Stage' | 'Viewer';
 export type PrivateChatBadge = 'Master' | 'Owner' | 'Stage';
 export type CashTier = 50 | 100 | 500 | 1000;
-export type ReactionEmoji = '❤️' | '🔥' | '👏' | '🎵';
+export type ReactionEmoji = '❤️' | '👍' | '⭐' | '🎵';
 export type YouTubePrivacy = 'public' | 'unlisted';
+
+export const FLYING_MONEY_CELEBRATION_TEXT = 'WOW CONGRATS! THANK YOU SA PAKULAY PO!';
+
+const FLYING_MONEY_EMOJI_MATCH = /(💸|💵|💰|🤑)/u;
+const FLYING_MONEY_TEXT_TRIGGER =
+  /(\[flying[\s_-]?money\]|\bsuper\s*chat\b|\bsuper\s*sticker\b|\bflying[\s_-]?money\b)/iu;
+
+export function detectFlyingMoneyTrigger(
+  text: string,
+  options?: { isSuperChat?: boolean; isSuperSticker?: boolean; cashAmount?: number }
+): string | null {
+  const emojiMatch = text.match(FLYING_MONEY_EMOJI_MATCH);
+  if (emojiMatch?.[1]) return emojiMatch[1];
+  if (options?.isSuperChat || options?.isSuperSticker || (options?.cashAmount ?? 0) > 0) {
+    return '💸';
+  }
+  if (FLYING_MONEY_TEXT_TRIGGER.test(text)) {
+    return '💸';
+  }
+  return null;
+}
 
 export type StageLayoutMode = 'grid' | 'side' | 'center' | 'top';
 export type BannerAnimation = 'marquee' | 'slide-fade' | 'typewriter' | 'neon-pulse';
 export type CameraOffMode = 'circle' | 'full-box';
+export type AudioCaptureMode = 'mono' | 'stereo';
+export type StageBackgroundPreset =
+  | 'neon-mic-3d'
+  | 'gold-podcast-3d'
+  | 'cyber-equalizer-3d'
+  | 'classic-dark'
+  | 'custom';
 export type CameraMovementPreset =
   | 'slow-breathe'
   | 'gentle-float'
@@ -87,6 +115,8 @@ export interface StudioConfig {
   camScale: number;
   cameraMovementEnabled: boolean;
   cameraMovementPreset: CameraMovementPreset;
+  stageBgPreset: StageBackgroundPreset;
+  stageBgCustomUrl: string;
   voiceGlowEnabled: boolean;
   floatingReactionsEnabled: boolean;
   nowPlayingEnabled: boolean;
@@ -176,6 +206,15 @@ export interface FlyingCashItem {
   amount: CashTier;
 }
 
+export interface FlyingMoneyCelebrationItem {
+  id: string;
+  sourceMessageId: string;
+  senderName: string;
+  triggerEmoji: string;
+  headline: string;
+  createdAtMs: number;
+}
+
 export interface YouTubeLiveSession {
   connected: boolean;
   channelName: string;
@@ -183,6 +222,7 @@ export interface YouTubeLiveSession {
   isDemo: boolean;
   broadcastId: string;
   streamId: string;
+  liveChatId?: string;
   broadcastTitle: string;
   privacy: YouTubePrivacy;
   watchUrl: string;
@@ -192,6 +232,7 @@ export interface YouTubeLiveSession {
 export interface LocalMediaAssets {
   stageBgVideoUrl: string | null;
   stageBgVideoName: string | null;
+  stageBgIsVideo?: boolean;
   watermarkUrl: string | null;
   watermarkName: string | null;
   introVideoUrl: string | null;
@@ -201,6 +242,42 @@ export interface LocalMediaAssets {
   musicUrl: string | null;
   musicFileName: string | null;
 }
+
+export const STAGE_BG_PRESETS: Record<
+  StageBackgroundPreset,
+  { label: string; shortLabel: string; description: string; previewGradient: string }
+> = {
+  'neon-mic-3d': {
+    label: '3D Neon Microphone Studio',
+    shortLabel: '3D Neon Mic',
+    description: 'Glowing 3D condenser mic with electric cyan/violet soundwaves & reactive EQ',
+    previewGradient: 'from-[#070B16] via-[#0E2942] to-[#2B1045]',
+  },
+  'gold-podcast-3d': {
+    label: '3D Gold & Amber Podcast Lounge',
+    shortLabel: '3D Gold Lounge',
+    description: 'Warm 3D studio brass mic with golden bokeh lights & acoustic panels',
+    previewGradient: 'from-[#140E08] via-[#3A240B] to-[#1C1208]',
+  },
+  'cyber-equalizer-3d': {
+    label: 'Cyber Equalizer Concert Stage',
+    shortLabel: 'Cyber Concert',
+    description: '3D reactive visualizer spectrum & sweeping volumetric spotlight beams',
+    previewGradient: 'from-[#07091A] via-[#1C1242] to-[#3B0B36]',
+  },
+  'classic-dark': {
+    label: 'Classic Dark Broadcast Room',
+    shortLabel: 'Classic Dark',
+    description: 'Clean minimalist dark studio wall for focused broadcasts',
+    previewGradient: 'from-[#090D16] via-[#111827] to-[#080B12]',
+  },
+  custom: {
+    label: 'Custom Background Upload / URL',
+    shortLabel: 'Custom BG',
+    description: 'Uploaded image, GIF, looping MP4/WebM, or synced custom URL',
+    previewGradient: 'from-[#0F172A] via-[#1E293B] to-[#0F172A]',
+  },
+};
 
 export const GENERATED_ASSETS = {
   studioBackdrop: '/src/assets/images/stage_backdrop_studio_1796032624256.jpg',
@@ -254,7 +331,7 @@ export const BANNER_ANIMATION_LABELS: Record<BannerAnimation, string> = {
 export const DEFAULT_SAVED_BANNERS: SavedBanner[] = [
   {
     id: 'banner_1',
-    text: 'WELCOME TO LORSTREAM PRO STUDIO  •  DROP A LIVE REACTION OR CASH ALERT',
+    text: 'WELCOME TO LORSTREAM PRO STUDIO  •  DROP A LIVE REACTION OR FLYING MONEY 💸',
     animation: 'marquee',
   },
   {
@@ -304,6 +381,8 @@ export function createDefaultRoomConfig(roomId: string): StudioConfig {
     camScale: 100,
     cameraMovementEnabled: false,
     cameraMovementPreset: 'slow-breathe',
+    stageBgPreset: 'neon-mic-3d',
+    stageBgCustomUrl: '',
     voiceGlowEnabled: true,
     floatingReactionsEnabled: true,
     nowPlayingEnabled: true,

@@ -250,6 +250,7 @@ export async function createAndBindYouTubeBroadcast(params: {
   }
   const broadcastJson = await broadcastRes.json();
   const broadcastId: string = broadcastJson.id;
+  const liveChatId: string = broadcastJson?.snippet?.liveChatId || '';
 
   // Step 3: liveBroadcasts.bind
   const bindRes = await fetch(
@@ -274,9 +275,84 @@ export async function createAndBindYouTubeBroadcast(params: {
     isDemo: false,
     broadcastId,
     streamId,
+    liveChatId,
     broadcastTitle: title,
     privacy,
     watchUrl: `https://www.youtube.com/watch?v=${broadcastId}`,
     ingestionAddress,
+  };
+}
+
+export interface IncomingYouTubeChatItem {
+  id: string;
+  authorName: string;
+  authorAvatar: string;
+  text: string;
+  isSuperChat: boolean;
+  isSuperSticker: boolean;
+}
+
+export async function fetchYouTubeLiveChatMessages(
+  liveChatId: string,
+  pageToken?: string
+): Promise<{
+  items: IncomingYouTubeChatItem[];
+  nextPageToken?: string;
+  pollingIntervalMillis: number;
+}> {
+  if (!cachedYouTubeAccessToken || !liveChatId) {
+    return { items: [], pollingIntervalMillis: 8000 };
+  }
+
+  const url = new URL('https://www.googleapis.com/youtube/v3/liveChat/messages');
+  url.searchParams.set('liveChatId', liveChatId);
+  url.searchParams.set('part', 'snippet,authorDetails');
+  if (pageToken) {
+    url.searchParams.set('pageToken', pageToken);
+  }
+
+  const res = await fetch(url.toString(), {
+    headers: { Authorization: `Bearer ${cachedYouTubeAccessToken}` },
+  });
+
+  if (!res.ok) {
+    return { items: [], nextPageToken: pageToken, pollingIntervalMillis: 10000 };
+  }
+
+  const data = await res.json();
+  const rawItems = Array.isArray(data?.items) ? data.items : [];
+  const items: IncomingYouTubeChatItem[] = rawItems
+    .map((item: Record<string, unknown>) => {
+      const snippet = (item.snippet || {}) as Record<string, unknown>;
+      const author = (item.authorDetails || {}) as Record<string, unknown>;
+      const type = String(snippet.type || '');
+      const isSuperChat = type === 'superChatEvent' || Boolean(snippet.superChatDetails);
+      const isSuperSticker = type === 'superStickerEvent' || Boolean(snippet.superStickerDetails);
+      const displayMessage = String(snippet.displayMessage || '').trim();
+      const superDetails = (snippet.superChatDetails || snippet.superStickerDetails || {}) as Record<
+        string,
+        unknown
+      >;
+      const amountDisplay = String(superDetails.amountDisplayString || '').trim();
+      const fallbackText = isSuperSticker
+        ? `Sent a Super Sticker${amountDisplay ? ` (${amountDisplay})` : ''}! 💸`
+        : isSuperChat
+          ? `Sent a Super Chat${amountDisplay ? ` (${amountDisplay})` : ''}! 💸`
+          : '';
+      return {
+        id: String(item.id || ''),
+        authorName: String(author.displayName || 'YouTube Viewer').slice(0, 80),
+        authorAvatar: String(author.profileImageUrl || '').slice(0, 400),
+        text: (displayMessage || fallbackText).slice(0, 500),
+        isSuperChat,
+        isSuperSticker,
+      };
+    })
+    .filter((m: IncomingYouTubeChatItem) => Boolean(m.id && m.text));
+
+  return {
+    items,
+    nextPageToken: typeof data?.nextPageToken === 'string' ? data.nextPageToken : undefined,
+    pollingIntervalMillis: Math.max(5000, Number(data?.pollingIntervalMillis) || 6000),
   };
 }
